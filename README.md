@@ -79,4 +79,10 @@ On the development Windows machine, an AMD64 host, the engine took 3.8–4.9 ms 
 
 This deployment is for local use. A signed-in operator can see all records in the single workspace. The simulator assumes one capacity pool and no case preemption. Source data is generated locally. Django and pytest-django use BSD-3-Clause, psycopg uses LGPL-3.0-only, and pytest and pytest-cov use MIT. The DecisionOps source is private.
 
+## Portfolio highlights
+
+- Built transactional CSV ingestion in Django and PostgreSQL with traceable row rejection and idempotent retries. Verified a batch of 1,000 synthetic cases and concurrent imports with overlapping IDs.
+- Implemented versioned FIFO and weighted ranking with per-case explanations and immutable comparison snapshots. Measured volume, SLA and long-case deferral across nine paired synthetic scenarios.
+- Delivered a session-authenticated API and operator interface from file upload to spreadsheet-safe work queue. Verified the browser workflow and 17 PostgreSQL-backed and unit tests.
+
 See [architecture](ARCHITECTURE.md), [the project plan](PROJECT_PLAN.md) and [current status](TASKS.md).
