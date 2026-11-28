@@ -10,3 +10,5 @@ htmlcov/
 *.log
 *.sqlite3
 /data/
+/.playwright-mcp/
+/.codex/config.toml

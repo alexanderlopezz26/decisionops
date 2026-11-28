@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Imports · DecisionOps{% endblock %}
+{% block content %}
+<h1>Imports</h1>
+<form class="panel fields" method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button>Upload CSV</button></form>
+<section class="panel">
+  <h2>Import history</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>File</th><th>Imported (UTC)</th><th>Accepted</th><th>Rejected</th></tr></thead>
+    <tbody>{% for batch in page_obj %}
+      <tr><th scope="row"><a href="{% url 'import-detail' batch.pk %}">{{ batch.source_name }}</a></th><td>{{ batch.imported_at|date:'Y-m-d H:i' }}</td><td>{{ batch.valid_count }}</td><td>{{ batch.rejected_count }}</td></tr>
+    {% empty %}<tr><td colspan="4">No imports yet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include 'pagination.html' %}
+</section>
+{% endblock %}

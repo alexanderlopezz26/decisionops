@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Comparison · DecisionOps{% endblock %}
+{% block content %}
+<div class="heading"><h1>Policy comparison</h1><a href="{% url 'simulations' %}">All simulations</a></div>
+<p>{{ comparison.as_of|date:'Y-m-d H:i' }} UTC · {{ comparison.daily_capacity }} minutes per day · {{ comparison.days }} days</p>
+<section class="panel">
+  <h2>Outcomes</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Metric</th>{% for execution in runs %}<th>{% if execution.policy.name == 'fifo' %}FIFO{% else %}Weighted{% endif %} v{{ execution.policy.version }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in metrics %}<tr>{% for value in row %}{% if forloop.first %}<th scope="row">{{ value }}</th>{% else %}<td>{{ value|default_if_none:'—' }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+<section class="panel">
+  <div class="heading"><h2>Ranked backlog</h2><a class="button" href="{% url 'export' comparison.pk %}?policy={{ run.policy.name }}">Download work queue</a></div>
+  <nav class="policies" aria-label="Ranking policy">
+    <a href="?policy=fifo" {% if run.policy.name == 'fifo' %}aria-current="page"{% endif %}>FIFO</a>
+    <a href="?policy=weighted" {% if run.policy.name == 'weighted' %}aria-current="page"{% endif %}>Weighted</a>
+  </nav>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Rank</th><th>Case</th><th>Effort (min)</th><th>Allocation</th><th>Priority explanation</th></tr></thead>
+    <tbody>{% for item in items %}
+      <tr><td>{{ item.rank }}</td><th scope="row">{{ item.external_id }}</th><td>{{ item.estimated_effort_minutes }}</td><td>{% if item.day %}Day {{ item.day }}{% elif item.estimated_effort_minutes > comparison.daily_capacity %}Ineligible{% else %}Pending{% endif %}</td>
+      <td>{% if item.contributions %}<details><summary>Score {{ item.score|floatformat:3 }}</summary><dl>{% for name, value in item.contributions.items %}<dt>{{ name }}</dt><dd>{{ value|floatformat:3 }}</dd>{% endfor %}</dl></details>{% else %}Created {{ item.created_at }} · {{ item.external_id }} tie-break{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5">No open cases existed at the reference time.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include 'pagination.html' %}
+</section>
+{% endblock %}

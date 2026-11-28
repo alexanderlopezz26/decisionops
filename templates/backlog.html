@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}Backlog · DecisionOps{% endblock %}
+{% block content %}
+<div class="heading"><h1>Backlog</h1><a class="button" href="{% url 'imports' %}">Import cases</a></div>
+<form class="panel fields" method="get">{{ form.as_p }}<button>Filter</button></form>
+<section class="panel">
+  <h2>{{ page_obj.paginator.count }} matching cases</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Case</th><th>Category</th><th>Status</th><th>Created (UTC)</th><th>Due (UTC)</th><th>Impact</th><th>Effort (min)</th></tr></thead>
+      <tbody>
+        {% for case in page_obj %}
+          <tr><th scope="row">{{ case.external_id }}</th><td>{{ case.category }}</td><td>{{ case.get_status_display }}</td><td>{{ case.created_at|date:'Y-m-d H:i' }}</td><td>{{ case.due_at|date:'Y-m-d H:i' }} {% if case.due_at < now and case.status == 'open' %}<span class="overdue">Overdue</span>{% endif %}</td><td>{{ case.impact }}</td><td>{{ case.estimated_effort_minutes }}</td></tr>
+        {% empty %}<tr><td colspan="7">No cases match these filters.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include 'pagination.html' %}
+</section>
+{% endblock %}

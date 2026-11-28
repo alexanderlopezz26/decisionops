@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Import detail · DecisionOps{% endblock %}
+{% block content %}
+<div class="heading"><h1>{{ batch.source_name }}</h1><a href="{% url 'imports' %}">All imports</a></div>
+<p>{{ batch.valid_count }} accepted · {{ batch.rejected_count }} rejected</p>
+<section class="panel">
+  <h2>Rejected rows</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>CSV line</th><th>Reason</th></tr></thead>
+    <tbody>{% for item in page_obj %}
+      <tr><th scope="row">{{ item.row_number }}</th><td><code>{{ item.error_code }}</code></td></tr>
+    {% empty %}<tr><td colspan="2">No rejected rows.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% include 'pagination.html' %}
+</section>
+{% endblock %}

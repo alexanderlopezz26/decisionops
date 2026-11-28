@@ -1,0 +1,26 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DecisionOps{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'operations/site.css' %}">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="{% url 'backlog' %}">DecisionOps</a>
+      {% if user.is_authenticated %}
+        <nav aria-label="Main navigation">
+          <a href="{% url 'backlog' %}">Backlog</a>
+          <a href="{% url 'imports' %}">Imports</a>
+          <a href="{% url 'simulations' %}">Simulations</a>
+        </nav>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>
+      {% endif %}
+    </div>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
