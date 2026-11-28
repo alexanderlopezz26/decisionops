@@ -4,10 +4,12 @@ DecisionOps is a local operations tool for importing synthetic cases, inspecting
 
 ## Run locally
 
-Use Python 3.11 and a local PostgreSQL server. This project was verified with PostgreSQL 18.6, Django 5.2.19 and Windows PowerShell. For a fresh checkout, create a local PostgreSQL role named `decisionops` and a database of the same name owned by that role. Give the local role `CREATEDB` if it will run pytest. Adjust the connection variables below for your own instance.
+Use Python 3.15 with the latest security patch and a local PostgreSQL server. The verified Windows setup uses Python 3.15.2, Django 6.1.3 and PostgreSQL 18.6. For a fresh checkout, create a local PostgreSQL role named `decisionops` and a database of the same name owned by that role. Give the local role `CREATEDB` if it will run pytest. Adjust the connection variables below for your own instance.
+
+If you are upgrading an existing checkout, move the old `.venv` aside before creating the new one. In VS Code, select `.venv\Scripts\python.exe` after rebuilding it.
 
 ```powershell
-python -m venv .venv
+py -3.15 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:PGHOST = '127.0.0.1'
 $env:PGPORT = '5432'
