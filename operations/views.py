@@ -4,16 +4,18 @@ from functools import wraps
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Count, F, Q, Sum
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from .forms import BacklogForm, ImportForm, SimulationForm
+from .forms import BacklogForm, ImportForm, PublishQueueForm, SimulationForm, WorkItemForm
 from .ingestion import MAX_BYTES, ImportError, import_csv
-from .models import Case, ImportBatch, SimulationComparison
+from .models import AuditEvent, Case, ImportBatch, SimulationComparison, WorkItem, WorkQueue
 from .simulation import compare_backlog
+from .work_queue import QueueConflict, publish_day, update_item
 
 PAGE_SIZE = 25
 CASE_FIELDS = ("id", "external_id", "category", "created_at", "due_at", "impact", "estimated_effort_minutes", "status")
@@ -23,6 +25,10 @@ METRIC_LABELS = {
     "open_overdue": "Overdue at close", "delay_minutes": "Total delay (min)", "processed_impact": "Impact processed",
     "utilization_pct": "Capacity used (%)", "mean_wait_minutes": "Mean wait (min)", "p95_wait_minutes": "P95 wait (min)",
     "ineligible": "Over daily capacity", "pending": "Pending at close", "long_pending_eligible": "Long eligible cases pending",
+}
+QUEUE_EVENT_LABELS = {
+    "publish_queue": "Published queue", "claim_work_item": "Took case", "release_work_item": "Returned case",
+    "complete_work_item": "Completed case", "defer_work_item": "Deferred case",
 }
 
 
@@ -151,7 +157,76 @@ def simulation_detail(request, pk):
     page = _page(run.items.all(), request)
     metrics = [(label, *(execution.metrics.get(key) for execution in runs)) for key, label in METRIC_LABELS.items()]
     return render(request, "simulation_detail.html", {"comparison": comparison, "runs": runs, "run": run,
-                  "metrics": metrics, "page_obj": page, "items": _items(comparison, page)})
+                  "metrics": metrics, "page_obj": page, "items": _items(comparison, page),
+                  "published_queues": comparison.work_queues.select_related("policy").order_by("day")})
+
+
+@login_required
+@require_GET
+def work_queues(request):
+    queues = WorkQueue.objects.select_related("policy").annotate(
+        total=Count("items"), completed=Count("items", filter=Q(items__status=WorkItem.Status.COMPLETED)),
+    ).order_by("-pk")
+    return render(request, "work_queues.html", {"page_obj": _page(queues, request)})
+
+
+@login_required
+@require_GET
+def work_queue(request, pk):
+    queue = get_object_or_404(WorkQueue.objects.select_related("policy"), pk=pk)
+    items = queue.items.select_related("case", "assignee", "plan").order_by("plan__completed_at", "plan__rank", "pk")
+    completed = Q(status=WorkItem.Status.COMPLETED)
+    summary = items.aggregate(
+        total=Count("pk"), completed=Count("pk", filter=completed),
+        on_time=Count("pk", filter=completed & Q(completed_at__lte=F("planned_due_at"))),
+        completed_planned=Sum("planned_minutes", filter=completed, default=0),
+        actual=Sum("actual_minutes", default=0),
+    )
+    events = list(AuditEvent.objects.filter(
+        Q(action="publish_queue", entity_id=queue.pk)
+        | Q(action__in=QUEUE_EVENT_LABELS.keys() - {"publish_queue"}, entity_id__in=queue.items.values("pk")),
+    ).select_related("actor").order_by("-pk")[:20])
+    cases = dict(queue.items.filter(pk__in=[event.entity_id for event in events if event.action != "publish_queue"])
+                 .values_list("pk", "case__external_id"))
+    activity = [(event, QUEUE_EVENT_LABELS[event.action], cases.get(event.entity_id) if event.action != "publish_queue" else None)
+                for event in events]
+    return render(request, "work_queue.html", {"queue": queue, "summary": summary, "activity": activity,
+                                               "page_obj": _page(items, request)})
+
+
+def _queue_error(request, message, return_url, status):
+    return render(request, "queue_error.html", {"message": message, "return_url": return_url}, status=status)
+
+
+@login_required
+@require_POST
+def publish_queue(request, pk):
+    comparison = get_object_or_404(SimulationComparison.objects.only("id", "days"), pk=pk)
+    back = reverse("simulation-detail", args=[pk])
+    form = PublishQueueForm(request.POST)
+    if not form.is_valid() or form.cleaned_data["day"] > comparison.days:
+        return _queue_error(request, "Select a policy and a day within the simulation horizon.", back, 400)
+    run = _get_run(comparison, form.cleaned_data["policy"])
+    try:
+        queue = publish_day(run, form.cleaned_data["day"], request.user)
+    except QueueConflict as error:
+        return _queue_error(request, str(error), back, 409)
+    return redirect("work-queue", pk=queue.pk)
+
+
+@login_required
+@require_POST
+def work_item_action(request, pk):
+    item = get_object_or_404(WorkItem, pk=pk)
+    back = reverse("work-queue", args=[item.queue_id])
+    form = WorkItemForm(request.POST)
+    if not form.is_valid():
+        return _queue_error(request, " ".join(error for errors in form.errors.values() for error in errors), back, 400)
+    try:
+        update_item(item, request.user, **form.cleaned_data)
+    except QueueConflict as error:
+        return _queue_error(request, str(error), back, 409)
+    return redirect(back)
 
 
 def _csv_cell(value):

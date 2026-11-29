@@ -52,3 +52,7 @@ thead th { color: var(--muted); font-size: .85rem; }
 summary { cursor: pointer; color: var(--accent); }
 dl { display: grid; grid-template-columns: auto auto; gap: .2rem 1rem; }
 dd { margin: 0; }
+.publish-queue, .queue-actions { margin-block: .8rem; }
+.queue-actions { display: grid; gap: .55rem; }
+.queue-actions input[type="number"] { width: 8rem; }
+.queue-summary { display: flex; flex-wrap: wrap; gap: .55rem 1.5rem; padding: 0; list-style: none; }

@@ -16,6 +16,13 @@
     <a href="?policy=fifo" {% if run.policy.name == 'fifo' %}aria-current="page"{% endif %}>FIFO</a>
     <a href="?policy=weighted" {% if run.policy.name == 'weighted' %}aria-current="page"{% endif %}>Weighted</a>
   </nav>
+  <form class="fields publish-queue" method="post" action="{% url 'publish-queue' comparison.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="policy" value="{{ run.policy.name }}">
+    <p><label for="publish-day">Simulation day</label><input id="publish-day" name="day" type="number" min="1" max="{{ comparison.days }}" value="1" required></p>
+    <button>Publish {{ run.policy.name|upper }} day</button>
+  </form>
+  {% if published_queues %}<p>Published days {% for queue in published_queues %}<a href="{% url 'work-queue' queue.pk %}">{{ queue.day }} ({{ queue.policy.name }})</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
   <div class="table-wrap"><table>
     <thead><tr><th>Rank</th><th>Case</th><th>Effort (min)</th><th>Allocation</th><th>Priority explanation</th></tr></thead>
     <tbody>{% for item in items %}

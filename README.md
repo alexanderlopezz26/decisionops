@@ -1,6 +1,6 @@
 # DecisionOps
 
-DecisionOps is a local operations tool for importing synthetic cases, inspecting invalid rows, ranking the backlog and comparing capacity allocation policies. A coordinator can review both policies, inspect the score for an individual case and export a scheduled work queue.
+DecisionOps is a local operations tool for importing synthetic cases, inspecting invalid rows, ranking the backlog and comparing capacity allocation policies. A coordinator can review both policies, inspect individual scores, publish a day to an operational queue, and track execution against the original plan.
 
 ## Run locally
 
@@ -38,6 +38,9 @@ Add-Content -LiteralPath data/demo-cases.csv -Value 'invalid,review,2026-01-01T0
 2. Open **Backlog**, filter by `open`, and navigate to the next page.
 3. Open **Simulations**. Set the reference to `2026-01-15 09:00` UTC, daily capacity to `480` minutes and horizon to `10` days. Use a backlog containing only the seed-7 normal scenario to reproduce the sample metrics below.
 4. Compare volume, SLA and impact, switch rankings, expand a weighted score and download the work queue for the selected policy.
+5. Choose a simulation day and select **Publish**. Take a case, log its actual minutes and complete it. Alternatively, return a case to make it available to another operator or defer it with a reason. **Work queues** shows history, completion, SLA outcomes and planned versus actual minutes for completed cases. Use the backlog's **Closed** filter to verify the completion.
+
+Publishing reserves only open, unreserved cases on the selected day. The same simulation day can be published once and keeps its chosen policy. Deferring frees the case for a new plan. Completing closes it for future simulations. The original comparison remains available for analysis. Actual SLA uses the recorded completion time and the deadline saved in the published plan. The daily capacity governs planning. Logged effort reflects operational work and can exceed the estimate.
 
 The CSV header is `external_id,category,created_at,due_at,impact,estimated_effort_minutes,status`. Use UTF-8, timezone-aware ISO timestamps, impact from 0 to 100, positive integer effort and status `open` or `closed`. A batch is limited to 2 MiB and 10,000 rows.
 

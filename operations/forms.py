@@ -38,3 +38,22 @@ class SimulationForm(forms.Form):
         if not 1900 <= value.year <= 2100:
             raise forms.ValidationError("Choose a reference year between 1900 and 2100.")
         return value
+
+
+class PublishQueueForm(forms.Form):
+    policy = forms.ChoiceField(choices=[("fifo", "FIFO"), ("weighted", "Weighted")])
+    day = forms.IntegerField(min_value=1, max_value=30)
+
+
+class WorkItemForm(forms.Form):
+    action = forms.ChoiceField(choices=[(action, action) for action in ("claim", "release", "complete", "defer")])
+    actual_minutes = forms.IntegerField(min_value=1, max_value=100_000, required=False)
+    reason = forms.CharField(max_length=240, required=False)
+
+    def clean(self):
+        data = super().clean()
+        if data.get("action") == "complete" and not data.get("actual_minutes") and "actual_minutes" not in self.errors:
+            self.add_error("actual_minutes", "Enter the actual effort in minutes.")
+        if data.get("action") == "defer" and not data.get("reason") and "reason" not in self.errors:
+            self.add_error("reason", "Enter a reason for deferring this case.")
+        return data

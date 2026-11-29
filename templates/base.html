@@ -16,6 +16,7 @@
           <a href="{% url 'backlog' %}">Backlog</a>
           <a href="{% url 'imports' %}">Imports</a>
           <a href="{% url 'simulations' %}">Simulations</a>
+          <a href="{% url 'work-queues' %}">Work queues</a>
         </nav>
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>
       {% endif %}

@@ -93,3 +93,46 @@ class SimulationItem(models.Model):
     class Meta:
         ordering = ["rank"]
         constraints = [models.UniqueConstraint(fields=["run", "rank"], name="one_item_per_rank")]
+
+
+class WorkQueue(models.Model):
+    comparison = models.ForeignKey(SimulationComparison, on_delete=models.PROTECT, related_name="work_queues")
+    policy = models.ForeignKey(PolicyVersion, on_delete=models.PROTECT)
+    day = models.PositiveSmallIntegerField()
+    excluded_count = models.PositiveIntegerField(default=0)
+    published_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["comparison", "day"], name="one_queue_per_comparison_day")]
+
+
+class WorkItem(models.Model):
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Available"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
+        DEFERRED = "deferred", "Deferred"
+
+    queue = models.ForeignKey(WorkQueue, on_delete=models.PROTECT, related_name="items")
+    plan = models.OneToOneField(SimulationItem, on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, on_delete=models.PROTECT)
+    planned_minutes = models.PositiveIntegerField()
+    planned_due_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED)
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
+    actual_minutes = models.PositiveIntegerField(null=True)
+    completed_at = models.DateTimeField(null=True)
+    defer_reason = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["case"], condition=models.Q(status__in=["queued", "in_progress"]),
+                                    name="one_active_work_item_per_case"),
+            models.CheckConstraint(condition=(
+                models.Q(status="queued", assignee__isnull=True, actual_minutes__isnull=True, completed_at__isnull=True, defer_reason="")
+                | models.Q(status="in_progress", assignee__isnull=False, actual_minutes__isnull=True, completed_at__isnull=True, defer_reason="")
+                | models.Q(status="completed", assignee__isnull=False, actual_minutes__isnull=False,
+                           actual_minutes__range=(1, 100_000), completed_at__isnull=False, defer_reason="")
+                | (models.Q(status="deferred", actual_minutes__isnull=True, completed_at__isnull=True) & ~models.Q(defer_reason=""))
+            ), name="work_item_valid_state"),
+        ]
