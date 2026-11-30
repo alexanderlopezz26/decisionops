@@ -5,6 +5,7 @@ from random import Random
 import pytest
 
 from operations.decision import CaseInput
+from operations.management.commands.benchmark_multi_window import _search_counts, scenarios
 from operations.multi_window import multi_window_plan
 
 START = datetime(2026, 1, 2, 9, tzinfo=timezone.utc)
@@ -67,3 +68,26 @@ def test_exact_limits_and_empty_calendar():
         multi_window_plan(cases, START, windows[:3], "maximum-impact")
     with pytest.raises(ValueError, match="up to 8 eligible cases and 3 usable gaps"):
         multi_window_plan(cases[:8], START, windows, "maximum-impact")
+
+
+@pytest.mark.parametrize("strategy", ["maximum-impact", "protect-deadlines"])
+def test_benchmark_shapes_on_small_oracle_inputs(strategy):
+    protect = strategy == "protect-deadlines"
+    for name, cases, windows in scenarios():
+        if len(cases) > 4 and name not in {"deadline-wall", "indivisible-no-fit"}:
+            continue
+        cases = cases[:4]
+        plan = multi_window_plan(cases, START, windows, strategy)
+        score = (plan.impact, -plan.minutes)
+        assert ((len(plan.selected), *score) if protect else score) == oracle(cases, windows, protect)
+
+
+def test_benchmark_search_counts_at_opposite_extremes():
+    upper = {name: (cases, windows) for name, cases, windows in scenarios()
+             if len(cases) == 8 and len(windows) == 3}
+    assert _search_counts(*upper["open-ties"], protect=False) == {
+        "visited_prefixes": 87_381, "rejected_placements": 0, "feasible_leaves": 65_536,
+    }
+    assert _search_counts(*upper["indivisible-no-fit"], protect=False) == {
+        "visited_prefixes": 9, "rejected_placements": 24, "feasible_leaves": 1,
+    }

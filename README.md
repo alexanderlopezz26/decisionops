@@ -194,6 +194,8 @@ The preview subtracts active and completed bookings from all queues. By default 
 
 To compare against the largest gap, select **Maximum impact** or **Protect deadlines** and check **Use multiple free gaps**. The exact search assigns up to eight eligible cases to up to three gaps of at least one minute. Each case must fit wholly inside one gap. Maximum impact maximizes impact and then minimizes minutes. Protect deadlines requires every proposed case to finish on time and maximizes count, then impact, then minimizes minutes. Clear the checkbox for larger queues or for FIFO and Weighted. Both previews are read-only.
 
+Run the [multi-window benchmark](docs/MULTI_WINDOW_BENCHMARK.md) to reproduce the solver and in-process request measurements behind that limit.
+
 For a pending case due within the published day, **No free slot before deadline** means the whole case cannot fit on time in any free gap. **No finish proposed** leaves the SLA outcome open. The check evaluates individual cases against the existing bookings.
 
 To try it with the three-case CSV above, publish FIFO at 60 minutes, complete **DEMO-B** and defer **DEMO-A**. Open the preview and set the resume time to `2026-01-02 09:00` UTC. The first 30 minutes are available for **DEMO-A**. **DEMO-B** keeps its published interval and shows the logged finish. This example uses the current recorded progress with a fixed scenario time.
