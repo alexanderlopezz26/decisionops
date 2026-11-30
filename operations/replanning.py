@@ -5,6 +5,7 @@ from django.db.models import Exists, OuterRef, Q
 from .day_planning import MAX_CASES, OPTIMIZED, day_plans
 from .decision import CaseInput
 from .models import Case, WorkItem
+from .multi_window import multi_window_plan
 from .work_queue import ACTIVE, capacity_reservations
 
 REPLAN_STRATEGIES = {"fifo": "FIFO", "weighted": "Weighted", **OPTIMIZED}
@@ -30,7 +31,7 @@ def _free_windows(resume, end, reserved):
     return gaps
 
 
-def preview_replan(queue, resume, strategy):
+def preview_replan(queue, resume, strategy, multi_window=False):
     day_start, day_end = queue_window(queue)
     if not day_start <= resume <= day_end:
         raise ValueError("Choose a resume time within the published day window.")
@@ -73,13 +74,20 @@ def preview_replan(queue, resume, strategy):
         raise ValueError("This preview supports up to 1,000 eligible deferred cases.")
     if strategy not in REPLAN_STRATEGIES:
         raise ValueError("Choose a supported strategy.")
-    plan = next(plan for plan in day_plans(eligible, start, capacity) if plan.key == strategy)
+    alternative = None
+    if multi_window:
+        usable = [(gap_start, end) for gap_start, end in gaps if end - gap_start >= MINUTE]
+        alternative = multi_window_plan(eligible, resume, usable, strategy)
+    baseline = next(plan for plan in day_plans(eligible, start, capacity) if plan.key == strategy)
+    plan = alternative or baseline
     estimates = {item.ranked.case.external_id: item for item in plan.selected}
     for row in rows:
         item = row["item"]
         estimate = estimates.get(item.case.external_id)
         if estimate:
-            row.update(disposition="Proposed", finish=estimate.completed_at, minutes=estimate.ranked.case.effort)
+            duration = estimate.ranked.case.effort * MINUTE
+            row.update(disposition="Proposed", start=estimate.completed_at - duration,
+                       finish=estimate.completed_at, minutes=estimate.ranked.case.effort)
             row["due"] = item.case.due_at
             row["sla"] = "Projected late" if estimate.completed_at > item.case.due_at else "Projected on time"
         elif row["disposition"] == "Pending":
@@ -102,4 +110,4 @@ def preview_replan(queue, resume, strategy):
 
     return {"rows": rows, "plan": plan, "slot_start": start, "slot_end": start + capacity * MINUTE,
             "slot_capacity": capacity, "free_minutes": sum(minutes for _, minutes in available),
-            "eligible": len(eligible)}
+            "eligible": len(eligible), "baseline": baseline if multi_window else None}

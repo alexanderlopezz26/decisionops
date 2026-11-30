@@ -2,7 +2,7 @@
 
 DecisionOps helps an operations coordinator decide which cases fit into a limited workday and check how the team executed the plan. Import a CSV, review invalid rows, compare scheduling strategies, publish a day to a shared queue and record what operators actually completed. Django serves the web interface and JSON API, PostgreSQL stores the plan and its audit trail, and the scheduling engine uses Python.
 
-**Current candidate** is `0.3.0-rc.3`. Read the [architecture](ARCHITECTURE.md), open the [offline architecture map](architecture-map.html) from a checkout, or follow the [Spanish interview guide](PORTFOLIO_GUIDE.md).
+**Current candidate** is `0.3.0-rc.4`. Read the [architecture](ARCHITECTURE.md), open the [offline architecture map](architecture-map.html) from a checkout, or follow the [Spanish interview guide](PORTFOLIO_GUIDE.md).
 
 ## Run locally
 
@@ -190,8 +190,10 @@ Run the synthetic benchmark after installing the locked environment.
 
 From a published queue, open **Preview replanning**. Set a resume time within its original daily window, then pick a strategy. The preview compares the published finish, logged completion and any proposed finish for each case. It considers only open cases deferred from that queue and excludes cases that already have another active reservation.
 
-The preview subtracts active and completed bookings from all queues, then proposes work in the largest continuous free gap using whole minutes. **Free minutes** sums capacity across all gaps. A case can remain pending even when that total exceeds its effort. The exact strategies optimize within the chosen gap. A later publication still uses the normal review and conflict checks.
+The preview subtracts active and completed bookings from all queues. By default it proposes work in the largest continuous free gap. **Free minutes** sums whole minutes across all gaps. A case can remain pending even when that total exceeds its effort.
 
-For a pending case due within the published day, **No free slot before deadline** means the whole case cannot fit on time in any free gap. **No finish proposed** leaves the SLA outcome open. The preview checks each case against the current bookings and applies the selected strategy only in the chosen gap.
+To compare against the largest gap, select **Maximum impact** or **Protect deadlines** and check **Use multiple free gaps**. The exact search assigns up to eight eligible cases to up to three gaps of at least one minute. Each case must fit wholly inside one gap. Maximum impact maximizes impact and then minimizes minutes. Protect deadlines requires every proposed case to finish on time and maximizes count, then impact, then minimizes minutes. Clear the checkbox for larger queues or for FIFO and Weighted. Both previews are read-only.
+
+For a pending case due within the published day, **No free slot before deadline** means the whole case cannot fit on time in any free gap. **No finish proposed** leaves the SLA outcome open. The check evaluates individual cases against the existing bookings.
 
 To try it with the three-case CSV above, publish FIFO at 60 minutes, complete **DEMO-B** and defer **DEMO-A**. Open the preview and set the resume time to `2026-01-02 09:00` UTC. The first 30 minutes are available for **DEMO-A**. **DEMO-B** keeps its published interval and shows the logged finish. This example uses the current recorded progress with a fixed scenario time.

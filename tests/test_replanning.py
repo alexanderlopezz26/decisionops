@@ -62,8 +62,8 @@ def test_replan_previews_progress_without_changing_the_published_plan(client, dj
     assert client.get(replan_url).context["preview"] is None
     assert client.post(replan_url).status_code == 405
 
-    def preview(strategy, resume="2026-01-02T09:10"):
-        response = client.get(replan_url, {"resume": resume, "strategy": strategy})
+    def preview(strategy, resume="2026-01-02T09:10", **options):
+        response = client.get(replan_url, {"resume": resume, "strategy": strategy, **options})
         assert response.status_code == 200
         return response
 
@@ -89,9 +89,29 @@ def test_replan_previews_progress_without_changing_the_published_plan(client, dj
     missed = next(row for row in protected.context["preview"]["rows"] if row["item"].case.external_id == "D")
     assert missed["sla"] == "No free slot before deadline"
     assert b"No free slot before deadline" in protected.content
+    alternative = preview("maximum-impact", multi_window="on")
+    data = alternative.context["preview"]
+    assert (data["baseline"].impact, data["baseline"].minutes, data["baseline"].on_time) == (90, 25, 0)
+    assert (data["plan"].impact, data["plan"].minutes, data["plan"].on_time) == (120, 45, 1)
+    assert [(item.ranked.case.external_id, item.completed_at) for item in data["plan"].selected] == [
+        ("B", at(40)), ("D", at(85)),
+    ]
+    assert b"Largest gap only:" in alternative.content and b"Multiple gaps:" in alternative.content
+    protected = preview("protect-deadlines", multi_window="on").context["preview"]
+    assert [item.ranked.case.external_id for item in protected["plan"].selected] == ["B"]
+    assert preview("fifo", multi_window="on").context["form"].non_field_errors()
     assert preview("fifo", "2026-01-02T11:00").context["preview"]["slot_capacity"] == 0
     assert preview("fifo", "2026-01-02T11:01").context["form"].non_field_errors()
     assert "strategy" in preview("unknown").context["form"].errors
+    assert list(WorkItem.objects.order_by("pk").values()) == before_items
+    assert (AuditEvent.objects.count(), WorkQueue.objects.count(), SimulationRun.objects.count()) == before_counts
+
+    Case.objects.filter(external_id="D").update(due_at=at(85))
+    protected = preview("protect-deadlines", multi_window="on").context["preview"]
+    assert (protected["baseline"].on_time, protected["plan"].on_time) == (1, 2)
+    assert [(item.ranked.case.external_id, item.completed_at) for item in protected["plan"].selected] == [
+        ("B", at(40)), ("D", at(85)),
+    ]
     assert list(WorkItem.objects.order_by("pk").values()) == before_items
     assert (AuditEvent.objects.count(), WorkQueue.objects.count(), SimulationRun.objects.count()) == before_counts
 

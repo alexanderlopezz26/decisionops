@@ -52,6 +52,8 @@ class ReplanForm(forms.Form):
         format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local", "step": "1"},
     ))
     strategy = forms.ChoiceField(choices=REPLAN_STRATEGIES)
+    multi_window = forms.BooleanField(label="Use multiple free gaps", required=False,
+                                     help_text="Exact preview for Maximum impact or Protect deadlines.")
 
 
 class PublishQueueForm(forms.Form):
