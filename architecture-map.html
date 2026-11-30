@@ -57,13 +57,13 @@
     <a href="operations/work_queue.py">publish_optimized, publish_day and update_item</a>
   </section>
   <section id="persistence"><h2>Store and audit</h2>
-    <p>PostgreSQL stores the policy, selected allocations, work queue and audit event together. Repeating publication with the same objective returns the same queue. The queue compares planned finish, logged completion and effort, and shows active past-due work.</p>
+    <p>Optimized publication saves the new run, selected allocations, work queue and audit event in one transaction. FIFO and Weighted reuse saved allocations. Repeating publication with the same policy returns the same queue. The queue compares planned finish, logged completion and effort, and shows active past-due work.</p>
     <p>Completion order compares the same completed cases. If the plan schedules A before B and operators finish B before A, both positions change. With B complete and A still open, the completed subset contains only B, so its position has not changed.</p>
     <a href="operations/models.py">PolicyVersion, SimulationItem, WorkQueue, WorkItem and AuditEvent</a>
   </section>
   <section><h2>Evidence</h2>
     <p>Arrows describe the workflow derived from source. Navigation from simulation to capacity exploration and subsequent manual publication was exercised through Django routes with synthetic cases. The effect of a smaller budget depends on case sizes and impacts.</p>
-    <a href="tests/test_web.py">Route verification</a> · <a href="tests/test_day_planning.py">Exhaustive oracles</a> · <a href="tests/test_work_queue.py">Capacity and queue tests</a> · <a href="DEVELOPANYTHING_EVALUATION_FINAL.md">Revision and evaluation</a>
+    <a href="tests/test_web.py">Route verification</a> · <a href="tests/test_day_planning.py">Exhaustive oracles</a> · <a href="tests/test_work_queue.py">Capacity and queue tests</a> · <a href="DEVELOPANYTHING_EVALUATION_FINAL.md">Revision and evaluation</a> · <a href="PORTFOLIO_GUIDE.md">Interview guide (Spanish)</a>
   </section>
 </main>
 </html>

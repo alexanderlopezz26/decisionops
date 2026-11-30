@@ -1,6 +1,8 @@
 # DecisionOps
 
-DecisionOps is a local operations tool for importing synthetic cases, inspecting invalid rows, ranking the backlog and comparing capacity allocation policies. A coordinator can review both policies, inspect individual scores, publish a day to an operational queue, and track execution against the original plan.
+DecisionOps helps an operations coordinator decide which cases fit into a limited workday and check how the team executed the plan. Import a CSV, review invalid rows, compare scheduling strategies, publish a day to a shared queue and record what operators actually completed. Django serves the web interface and JSON API, PostgreSQL stores the plan and its audit trail, and the scheduling engine uses Python.
+
+**Current candidate** is `0.3.0-rc.2`. Read the [architecture](ARCHITECTURE.md), open the [offline architecture map](architecture-map.html) from a checkout, or follow the [Spanish interview guide](PORTFOLIO_GUIDE.md).
 
 ## Run locally
 
@@ -118,7 +120,7 @@ The session-authenticated JSON API uses Django's CSRF checks on requests that mo
 
 ## Tests and evaluation
 
-After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. This exercises the Django routes with synthetic cases and submits the rendered forms with CSRF checks enabled. It requires no database account or running service. Two PostgreSQL concurrency tests run only in the full verification below.
+After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. The candidate passed 41 tests on this path, including a synthetic Django route workflow with CSRF checks enabled. The offline run excludes three PostgreSQL concurrency variants, one for imports and two for publication and claims. Native verification of the candidate's shared-capacity races and PostgreSQL restoration remains pending. See the [validation report](DEVELOPANYTHING_EVALUATION_FINAL.md).
 
 Run the verification script after migrating. It runs the local database check first among the Django commands, then verifies system setup, migrations and the test suite.
 
@@ -127,7 +129,7 @@ Run the verification script after migrating. It runs the local database check fi
 & .\.venv\Scripts\python.exe manage.py evaluate_policies
 ```
 
-The evaluation uses seeds 7, 42 and 103 across normal, near-SLA and long-case distributions. Each pair shares the same 1,000 cases, reference time and 480-minute daily budget over 10 days. The command emits all 18 runs as CSV, including allocation, SLA, impact, delay, waiting time and engine timing. The benchmark evaluates an existing backlog with no arrivals during the horizon.
+The historical FIFO/Weighted evaluation uses seeds 7, 42 and 103 across normal, near-SLA and long-case distributions. Each pair shares the same 1,000 cases, reference time and 480-minute daily budget over 10 days. The command emits all 18 runs as CSV, including allocation, SLA, impact, delay, waiting time and engine timing. The benchmark evaluates an existing backlog with no arrivals during the horizon.
 
 | Normal scenario, seed 7 | FIFO | Weighted |
 | --- | ---: | ---: |
@@ -145,13 +147,11 @@ On the development Windows machine, an AMD64 host, the engine took 3.8–4.9 ms 
 
 This deployment is for local use. A signed-in operator can see all records in the single workspace. Queue views are filters within that workspace. The simulator assumes one capacity pool and no case preemption. Source data is generated locally and the interface uses system fonts. The Windows lock records package versions and hashes. Dependency redistribution remains subject to the notices shipped with the wheels. The DecisionOps source is private and has no public redistribution grant.
 
-## Portfolio highlights
+## Engineering takeaways
 
-- Built transactional CSV ingestion in Django and PostgreSQL with traceable row rejection and idempotent retries. Verified a batch of 1,000 synthetic cases and concurrent imports with overlapping IDs.
-- Implemented versioned FIFO and weighted ranking with per-case explanations and immutable comparison snapshots. Measured volume, SLA and long-case deferral across nine paired synthetic scenarios.
-- Delivered a session-authenticated API and operator interface from file upload to spreadsheet-safe work queue. Verified the browser workflow and 17 PostgreSQL-backed and unit tests.
-
-See [architecture](ARCHITECTURE.md) and [the validation report](DEVELOPANYTHING_EVALUATION_FINAL.md).
+- File checksums identify exact upload retries. The unique external case ID protects the backlog when different files contain the same case.
+- A frozen input snapshot makes strategies comparable. Exact first-day optima depend on which objective the coordinator chooses and on the documented minute budget.
+- Publication rechecks live availability and shared capacity. Execution records actual completion and effort separately so the original plan stays available for analysis.
 
 ## First-day capacity planning
 
@@ -167,12 +167,19 @@ The queue compares simulated finish and logged completion in UTC. **Active past 
 
 Once two or more cases are complete, the queue also reports how many changed position and shows each case's planned and logged position. Both positions use the same completed cases from the whole queue, including when a filter or page is selected. Logged order uses completion timestamps with item ID as a deterministic tie-break. An unfinished case does not create a deviation in this comparison.
 
-To reproduce a capacity conflict, use a disposable database and import `evidence/benchmarks/capacity-demo.csv` from the validation bundle. Use reference time `2026-01-02T09:00` UTC and a one-day horizon for both comparisons. Publish FIFO at 60 minutes, then try Weighted at 30 minutes. The second publication returns a conflict even though Weighted selected a different case.
+To reproduce a capacity conflict, save the following as `capacity-demo.csv` and import it into a separate demo database with an empty backlog and no published queues.
+
+```csv
+external_id,category,created_at,due_at,impact,estimated_effort_minutes,status
+DEMO-A,review,2026-01-01T08:00:00Z,2026-01-02T09:45:00Z,30,30,open
+DEMO-B,review,2026-01-01T08:00:00Z,2026-01-02T09:45:00Z,40,30,open
+DEMO-C,review,2026-01-01T08:00:00Z,2026-01-02T09:45:00Z,95,30,open
+```
+
+Create two one-day comparisons at `2026-01-02 09:00` UTC, one with 60 minutes and one with 30. Publish FIFO from the 60-minute comparison. It reserves **DEMO-A** and **DEMO-B** from 09:00 to 10:00. Retry FIFO on the same day to get the same queue. Attempt to publish Weighted from the 30-minute comparison. **DEMO-C** is available, but its planned slot from 09:00 to 09:30 overlaps the published queue. Expect HTTP 409 and no second queue.
 
 Run the synthetic benchmark after installing the locked environment.
 
 ```powershell
 & ./.venv/Scripts/python.exe manage.py benchmark_day --settings=config.test_sqlite
 ```
-
-Open [the architecture map](architecture-map.html) from disk for the source walkthrough.

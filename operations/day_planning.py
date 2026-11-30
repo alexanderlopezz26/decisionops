@@ -26,6 +26,7 @@ def _maximum_impact(fifo, capacity):
     for item in fifo:
         case = item.case
         take = bytearray(capacity + 1)
+        # Descending budgets keep this case from consuming capacity twice.
         for budget in range(capacity, case.effort - 1, -1):
             candidate = best[budget - case.effort] + case.impact
             if candidate > best[budget]:
@@ -46,6 +47,7 @@ def _maximum_impact(fifo, capacity):
 def _protect_deadlines(fifo, as_of, capacity):
     # A feasible on-time subset remains feasible in earliest-deadline order.
     ordered = sorted(fifo, key=lambda item: item.case.due_at)
+    # Each reachable minute stores the best (on-time count, impact) at that exact finish.
     best = [None] * (capacity + 1)
     best[0] = (0, 0)
     choices = []

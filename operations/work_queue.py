@@ -16,6 +16,7 @@ class QueueConflict(Exception):
 
 
 def _lock_shared_capacity():
+    # Different comparisons can overlap without locking any of the same case rows.
     if connection.vendor == "postgresql":
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [CAPACITY_LOCK])
@@ -26,7 +27,7 @@ def _check_shared_capacity(items):
                      for item in items)
     earliest = windows[0][0]
     latest = max(end for _, end in windows)
-    # Every allocated case fits within the existing 1,440-minute daily limit.
+    # A case lasting at most 24 hours cannot overlap if its planned finish is any later.
     reserved = WorkItem.objects.filter(
         plan__completed_at__gt=earliest, plan__completed_at__lt=latest + timedelta(days=1),
     ).exclude(status=WorkItem.Status.DEFERRED).values_list("plan__completed_at", "planned_minutes", "queue_id")
@@ -34,6 +35,7 @@ def _check_shared_capacity(items):
                            for end, minutes, queue_id in reserved))
     occupied = next(previous, None)
     for start, end in windows:
+        # Consecutive slots can share a boundary without using the same minute.
         while occupied and occupied[1] <= start:
             occupied = next(previous, None)
         if occupied and occupied[0] < end:
