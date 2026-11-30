@@ -4,13 +4,15 @@ DecisionOps is a local operations tool for importing synthetic cases, inspecting
 
 ## Run locally
 
-Use Python 3.15 with the latest security patch and a local PostgreSQL server. The verified Windows setup uses Python 3.15.2, Django 6.1.3 and PostgreSQL 18.6. For a fresh checkout, create a local PostgreSQL role named `decisionops` and a database of the same name owned by that role. Give the local role `CREATEDB` if it will run pytest. Adjust the connection variables below for your own instance.
+Use PowerShell 7, Windows x64, Python 3.15 with the latest security patch and a local PostgreSQL server. Use PostgreSQL 18.7 or a later supported security patch of the 18 series. The historical v0.2.0 database tests ran on 18.6. In a PostgreSQL administration session, create a non-superuser role named `decisionops` with a password of your choice and create a database of the same name owned by that role. Grant `CREATEDB` to a dedicated local test role if it will run pytest. Adjust the connection variables below for your own instance. See [the environment example](.env.example) for the names and defaults. [PostgreSQL 18.7 security release](https://www.postgresql.org/about/news/postgresql-187-1712-1616-1520-1425-and-19-rc-2-released-3442/)
 
 If you are upgrading an existing checkout, move the old `.venv` aside before creating the new one. In VS Code, select `.venv\Scripts\python.exe` after rebuilding it.
 
 ```powershell
 py -3.15 -m venv .venv
-& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if ($LASTEXITCODE -ne 0) { throw 'Could not create the virtual environment.' }
+& .\.venv\Scripts\python.exe -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r requirements-windows.lock
+if ($LASTEXITCODE -ne 0) { throw 'Could not install the locked dependencies.' }
 $env:PGHOST = '127.0.0.1'
 $env:PGPORT = '5432'
 $env:PGDATABASE = 'decisionops'
@@ -18,12 +20,68 @@ $env:PGUSER = 'decisionops'
 $env:PGPASSWORD = Read-Host 'Local database password' -MaskInput
 $env:DJANGO_SECRET_KEY = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $env:DJANGO_DEBUG = '1'
+& .\.venv\Scripts\python.exe manage.py check_local_database
+if ($LASTEXITCODE -ne 0) { throw 'Resolve the database check before continuing.' }
 & .\.venv\Scripts\python.exe manage.py migrate
+if ($LASTEXITCODE -ne 0) { throw 'Could not apply the database migrations.' }
 & .\.venv\Scripts\python.exe manage.py createsuperuser
+if ($LASTEXITCODE -ne 0) { throw 'Could not create the local operator account.' }
 & .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-In the original Windows workspace, use `55432` and load the existing local password with `$env:PGPASSWORD = Get-Content -Raw .env.pgpassword`. If that dedicated PostgreSQL instance was stopped, start it from the project root with `& 'C:/Program Files/PostgreSQL/18/bin/pg_ctl.exe' start -D .pgdata -l .pgdata/server.log -w`. Use a recognized interpreter path in the venv command if the Windows aliases are unavailable.
+Open `http://127.0.0.1:8000/` and sign in with the account you just created. Keep the development server on loopback. Press `Ctrl+C` to stop it and run the same `runserver` command to restart it. Reuse your private `DJANGO_SECRET_KEY` to preserve signed sessions across restarts and enter a fresh local key for a new installation.
+
+If `py` is unavailable, use the full path to your Windows Python 3.15 executable in the venv command. `check_local_database` checks the configured loopback connection and reads the server's actual version before migrations. If the check fails, stop and resolve the reported blocker before continuing. For connection errors, check the service, database, role, password, port and local network access. For patch-level errors, follow the PostgreSQL security release instructions and rerun the check. If the test suite cannot create its database, switch to your dedicated local test role with `CREATEDB`. A missing dependency or hash mismatch calls for checking the architecture and source of the wheel. The reference lock targets Windows x64 specifically.
+
+To install offline on a compatible Windows x64 machine, first acquire the verified wheels on a machine with public PyPI access. Run the following commands in their respective environments. Wheel files belong in a local directory outside the tracked source tree. The application uses PostgreSQL on loopback during normal use.
+
+```powershell
+# Acquire wheels from the public package index.
+py -3.15 -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --require-hashes --dest data/wheels -r requirements-windows.lock
+# Install from the local wheel directory.
+& .\.venv\Scripts\python.exe -m pip --isolated install --no-index --find-links data/wheels --only-binary=:all: --require-hashes -r requirements-windows.lock
+```
+
+## Backup and restore
+
+Use patched PostgreSQL 18 client tools that match your server (18.7 or later). Stop the app and pause other writers from the source manifest through the end of the dump so both describe the same data. Create a separate, empty `decisionops_restore` database owned by the operator role. Keep the archive and both manifests local, out of Git and in a directory with restricted access. The archive can contain password hashes. Restore only archives you trust. [PostgreSQL dump and restore documentation](https://www.postgresql.org/docs/18/backup-dump.html)
+
+```powershell
+New-Item -ItemType Directory -Force data/backups | Out-Null
+$backup = 'data/backups/decisionops-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.dump'
+$before = "$backup.before.json"
+$after = "$backup.after.json"
+$source = $env:PGDATABASE
+$restore = 'decisionops_restore'
+if (!$source -or $source -eq $restore) { throw 'Select a source database distinct from the empty restore database.' }
+foreach ($file in $backup, $before, $after) {
+    if (Test-Path -LiteralPath $file) { throw 'Choose a new backup filename.' }
+}
+$python = '.\.venv\Scripts\python.exe'
+& $python manage.py check_local_database
+if ($LASTEXITCODE -ne 0) { throw 'Resolve the database check before backing up.' }
+& $python manage.py recovery_manifest > $before
+if ($LASTEXITCODE -ne 0) { throw 'Could not capture the source manifest.' }
+pg_dump --format=custom --file $backup
+if ($LASTEXITCODE -ne 0) { throw 'Backup failed.' }
+pg_restore --no-owner --single-transaction --dbname $restore $backup
+if ($LASTEXITCODE -ne 0) { throw 'Restore failed.' }
+try {
+    $env:PGDATABASE = $restore
+    & $python manage.py migrate --check
+    if ($LASTEXITCODE -ne 0) { throw 'Restored schema check failed.' }
+    & $python manage.py recovery_manifest > $after
+    if ($LASTEXITCODE -ne 0) { throw 'Could not capture the restored manifest.' }
+    if ((Get-FileHash -LiteralPath $before).Hash -ne (Get-FileHash -LiteralPath $after).Hash) {
+        throw 'Restored DecisionOps data differs from the source manifest.'
+    }
+    'Restored DecisionOps tables match the source manifest.'
+} finally {
+    $env:PGDATABASE = $source
+}
+```
+
+The manifest reports table names, row counts and digests for DecisionOps models, including case status, queue assignments and audit events. It excludes authentication tables, sessions and PostgreSQL sequence state. Use the restored database separately to verify sign-in, inspect a completed case and queue, and create a new synthetic case to exercise the restored sequence. Point `PGDATABASE` back to the original database before resuming normal use.
 
 ## Demo
 
@@ -31,6 +89,7 @@ In a second terminal, generate a fixture. The output command protects existing f
 
 ```powershell
 & .\.venv\Scripts\python.exe manage.py generate_cases data/demo-cases.csv --seed 7
+if ($LASTEXITCODE -ne 0) { throw 'Choose a new fixture path before appending the example rejection.' }
 Add-Content -LiteralPath data/demo-cases.csv -Value 'invalid,review,2026-01-01T09:00:00Z,2026-01-03T09:00:00Z,bad,30,open'
 ```
 
@@ -38,7 +97,7 @@ Add-Content -LiteralPath data/demo-cases.csv -Value 'invalid,review,2026-01-01T0
 2. Open **Backlog**, filter by `open`, and navigate to the next page.
 3. Open **Simulations**. Set the reference to `2026-01-15 09:00` UTC, daily capacity to `480` minutes and horizon to `10` days. Use a backlog containing only the seed-7 normal scenario to reproduce the sample metrics below.
 4. Compare volume, SLA and impact, switch rankings, expand a weighted score and download the work queue for the selected policy.
-5. Choose a simulation day and select **Publish**. Take a case, log its actual minutes and complete it. Alternatively, return a case to make it available to another operator or defer it with a reason. **Work queues** shows history, completion, SLA outcomes and planned versus actual minutes for completed cases. Use the backlog's **Closed** filter to verify the completion.
+5. Choose a simulation day and select **Publish**. Use **Available** to find unassigned work and **My work** to resume your in-progress cases. Take a case, log its actual minutes and complete it. Alternatively, return a case or defer it with a reason. The queue summary covers all published cases even when the list is filtered. Use the backlog's **Closed** filter to verify the completion.
 
 Publishing reserves only open, unreserved cases on the selected day. The same simulation day can be published once and keeps its chosen policy. Deferring frees the case for a new plan. Completing closes it for future simulations. The original comparison remains available for analysis. Actual SLA uses the recorded completion time and the deadline saved in the published plan. The daily capacity governs planning. Logged effort reflects operational work and can exceed the estimate.
 
@@ -59,10 +118,12 @@ The session-authenticated JSON API uses Django's CSRF checks on requests that mo
 
 ## Tests and evaluation
 
+After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. This exercises the Django routes with synthetic cases and submits the rendered forms with CSRF checks enabled. It requires no database account or running service. Two PostgreSQL concurrency tests run only in the full verification below.
+
+Run the verification script after migrating. It runs the local database check first among the Django commands, then verifies system setup, migrations and the test suite.
+
 ```powershell
-& .\.venv\Scripts\python.exe manage.py check
-& .\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
-& .\.venv\Scripts\python.exe -m pytest --cov=operations --cov-fail-under=80
+& ./scripts/verify.ps1
 & .\.venv\Scripts\python.exe manage.py evaluate_policies
 ```
 
@@ -82,7 +143,7 @@ On the development Windows machine, an AMD64 host, the engine took 3.8–4.9 ms 
 
 ## Scope and licenses
 
-This deployment is for local use. A signed-in operator can see all records in the single workspace. The simulator assumes one capacity pool and no case preemption. Source data is generated locally. Django and pytest-django use BSD-3-Clause, psycopg uses LGPL-3.0-only, and pytest and pytest-cov use MIT. The DecisionOps source is private.
+This deployment is for local use. A signed-in operator can see all records in the single workspace. Queue views are filters within that workspace. The simulator assumes one capacity pool and no case preemption. Source data is generated locally and the interface uses system fonts. The Windows lock records package versions and hashes. Dependency redistribution remains subject to the notices shipped with the wheels. The DecisionOps source is private and has no public redistribution grant.
 
 ## Portfolio highlights
 
@@ -90,4 +151,28 @@ This deployment is for local use. A signed-in operator can see all records in th
 - Implemented versioned FIFO and weighted ranking with per-case explanations and immutable comparison snapshots. Measured volume, SLA and long-case deferral across nine paired synthetic scenarios.
 - Delivered a session-authenticated API and operator interface from file upload to spreadsheet-safe work queue. Verified the browser workflow and 17 PostgreSQL-backed and unit tests.
 
-See [architecture](ARCHITECTURE.md), [the project plan](PROJECT_PLAN.md) and [current status](TASKS.md).
+See [architecture](ARCHITECTURE.md) and [the validation report](DEVELOPANYTHING_EVALUATION_FINAL.md).
+
+## First-day capacity planning
+
+Create a simulation and open **Explore first-day capacity** from its results. Enter an alternative daily budget and choose an objective. The comparison plots impact against the number of on-time completions for FIFO, Weighted, Maximum impact and Protect deadlines. The timeline shows the selected cases in execution order.
+
+**Maximum impact** maximizes points within the minute budget and minimizes effort on ties. It schedules selected cases in FIFO order. **Protect deadlines** maximizes the count of on-time cases, then impact, then minimizes effort. It schedules the chosen cases by earliest deadline. Deadlines are mandatory for every selected case in that objective. Both methods apply to a single capacity pool, whole cases and known durations. Individual calendars, costs and task dependencies require additional inputs.
+
+To publish an optimized plan, review the timeline at the saved capacity and select **Publish**. To publish an alternative capacity, save a new simulation with that capacity first. Each comparison has one queue per day. If any selected case is closed, reserved, changed, or can no longer finish on time under Protect deadlines, refresh the source data and review a new simulation. FIFO and Weighted remain available through the original publication form.
+
+All queues share the same capacity pool. Publication rejects overlapping planned intervals across comparisons, even when the cases differ. Intervals can meet at a boundary. Deferring active work releases its planned time. Completing a case preserves its interval in the published schedule. Review a different reference time if a new plan conflicts with completed work.
+
+The queue compares simulated finish and logged completion in UTC. **Active past due** counts queued or in-progress cases whose frozen SLA has elapsed. **Logged versus planned** compares minutes only for completed cases. Operator actions and actual elapsed times can differ from the simulation.
+
+Once two or more cases are complete, the queue also reports how many changed position and shows each case's planned and logged position. Both positions use the same completed cases from the whole queue, including when a filter or page is selected. Logged order uses completion timestamps with item ID as a deterministic tie-break. An unfinished case does not create a deviation in this comparison.
+
+To reproduce a capacity conflict, use a disposable database and import `evidence/benchmarks/capacity-demo.csv` from the validation bundle. Use reference time `2026-01-02T09:00` UTC and a one-day horizon for both comparisons. Publish FIFO at 60 minutes, then try Weighted at 30 minutes. The second publication returns a conflict even though Weighted selected a different case.
+
+Run the synthetic benchmark after installing the locked environment.
+
+```powershell
+& ./.venv/Scripts/python.exe manage.py benchmark_day --settings=config.test_sqlite
+```
+
+Open [the architecture map](architecture-map.html) from disk for the source walkthrough.

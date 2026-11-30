@@ -88,7 +88,7 @@ class SimulationItem(models.Model):
     score = models.FloatField(null=True)
     contributions = models.JSONField(default=dict)
     day = models.PositiveSmallIntegerField(null=True)
-    completed_at = models.DateTimeField(null=True)
+    completed_at = models.DateTimeField(null=True, db_index=True)
 
     class Meta:
         ordering = ["rank"]

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{% static 'operations/site.css' %}">
 </head>
 <body>
+  <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="{% url 'backlog' %}">DecisionOps</a>
@@ -22,6 +23,9 @@
       {% endif %}
     </div>
   </header>
-  <main>{% block content %}{% endblock %}</main>
+  <main id="content" tabindex="-1">
+    {% if messages %}<div class="notice" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
 </body>
 </html>

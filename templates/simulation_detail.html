@@ -4,7 +4,7 @@
 <div class="heading"><h1>Policy comparison</h1><a href="{% url 'simulations' %}">All simulations</a></div>
 <p>{{ comparison.as_of|date:'Y-m-d H:i' }} UTC · {{ comparison.daily_capacity }} minutes per day · {{ comparison.days }} days</p>
 <section class="panel">
-  <h2>Outcomes</h2>
+  <div class="heading"><h2>Outcomes</h2><a href="{% url 'day-planning' comparison.pk %}">Explore first-day capacity</a></div>
   <div class="table-wrap"><table>
     <thead><tr><th>Metric</th>{% for execution in runs %}<th>{% if execution.policy.name == 'fifo' %}FIFO{% else %}Weighted{% endif %} v{{ execution.policy.version }}</th>{% endfor %}</tr></thead>
     <tbody>{% for row in metrics %}<tr>{% for value in row %}{% if forloop.first %}<th scope="row">{{ value }}</th>{% else %}<td>{{ value|default_if_none:'—' }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>

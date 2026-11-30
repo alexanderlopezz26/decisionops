@@ -10,7 +10,17 @@ A comparison stores one immutable snapshot of open cases created by the referenc
 
 SLA completion rate uses completed cases as its denominator. Overdue pending cases are tracked at the end of the horizon and contribute to total delay. Wait measures time from creation to work start for completed cases. The 95th percentile uses nearest rank. The long-case measure reports the eligible cases of at least 120 minutes still waiting at the horizon. This keeps the comparison transparent under overload and makes the effect of the effort weight visible.
 
+## First-day capacity planning
+
+The [architecture map](architecture-map.html) traces the first-day path. The planner reads `SimulationComparison.input_snapshot`, reuses the existing allocator for FIFO and Weighted, and computes exact selections for maximum impact and deadline protection. The deadline objective considers cases in due-date order and keeps the best (count, impact) for each exact elapsed minute. Both algorithms use bounded time and memory proportional to cases × minutes. Capacity is limited to 1,440 minutes and the day planner to 1,000 cases.
+
+Optimized publication is an authenticated, CSRF-protected POST at the saved capacity. It locks the comparison and the live case rows, checks the selected cases against the snapshot, and commits the selected run, queue, work items and audit event atomically. Same-objective retries return the existing queue. The deadline check uses the later of the reference and publication times. It establishes feasibility at publication time within the model. Actual starts and completions depend on operators.
+
 ## Operational queues
+
+The operator view compares planned and logged sequence for the same set of completed queue items. It computes the two orderings before filters and pagination so they remain queue-wide. Sorting completion timestamps uses item ID to break ties. The number that changed position describes recorded order, and the capacity reservation continues to use the published schedule.
+
+Publication locks the comparison and then takes a PostgreSQL transaction advisory lock for the shared pool before locking case rows in primary-key order. It checks the frozen half-open intervals `[simulated finish − planned minutes, simulated finish)` against queued, in-progress and completed work across comparisons. A deferral releases its interval. An overlap rejects the new queue and its audit event atomically, including any new optimized run. Existing queues retain their historical intervals. A new index on simulation finish bounds the range lookup. All publishing writers must use the service and PostgreSQL's default READ COMMITTED isolation. The interval check governs the published schedule. Work claims and recorded execution remain operator-driven.
 
 A `WorkQueue` publishes one simulation day and one policy version. `WorkItem` links the simulation allocation to the live case and copies the planned effort and SLA deadline from the snapshot. Publishing locks the comparison and then open case rows in primary-key order. It skips cases already closed or reserved and reports the excluded count. Repeating the same publication returns the existing queue. PostgreSQL enforces one queue per comparison day and one active work item per case across queues.
 
@@ -19,3 +29,12 @@ Operators can take available work, return their work, defer it with a reason, or
 ## Security and scope
 
 Database constraints enforce identifiers and relationships. Django sessions and CSRF protect the interface and API. Every account is a trusted operator in a single local workspace. Size limits, strict parsing and validation protect ingestion. The CSV export prefixes formula-like strings for safer spreadsheet use. The simulator never modifies backlog status. Deploying beyond loopback would require a production security configuration and a separate authorization review.
+
+The application checks declared CSV request size before Django's CSRF form parsing and validates the file separately. Django's loopback development server is the supported transport. An ASGI server, reverse proxy or remote deployment would also need request limits at its own boundary.
+
+| Trust boundary and asset | Threat | Control and evidence |
+| --- | --- | --- |
+| Browser to Django, operator session | Spoofing, cross-site actions, disclosure | Password validation, authenticated views and CSRF. Tests cover anonymous and invalid-token requests. Shared-workspace visibility is an explicit local assumption. |
+| CSV to importer and spreadsheet export | Resource exhaustion, tampering and formula evaluation | Early request limit, file and row validation, database uniqueness and safe CSV cell handling. Tests check parser ordering, reimports and the export format. |
+| Work queue to PostgreSQL | Concurrent tampering, conflicting claims and repudiation | Transactional case locks, state constraints and actor-linked audit records. PostgreSQL concurrency checks are required for the full local verification. |
+| Local persistence and development tools | Credential disclosure, unauthorized code execution or loss of work | Dedicated database roles, private backups, hash-locked wheels, reviewed tools and isolated verification. App data and development credentials stay outside Git. |

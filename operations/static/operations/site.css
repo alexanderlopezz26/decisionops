@@ -56,3 +56,17 @@ dd { margin: 0; }
 .queue-actions { display: grid; gap: .55rem; }
 .queue-actions input[type="number"] { width: 8rem; }
 .queue-summary { display: flex; flex-wrap: wrap; gap: .55rem 1.5rem; padding: 0; list-style: none; }
+.notice { border: 1px solid var(--line); border-radius: .5rem; padding: .2rem .85rem; margin-bottom: 1rem; background: var(--surface); }
+.skip-link {
+  position: absolute; top: .5rem; left: .5rem; z-index: 2;
+  padding: .6rem 1rem; color: var(--ink); background: var(--surface);
+  transform: translateY(-150%);
+}
+.skip-link:focus { transform: none; }
+.tradeoff { margin: 1rem 0; }
+.tradeoff svg { display: block; width: 100%; max-width: 28rem; }
+.tradeoff svg text { fill: currentColor; font-size: 13px; }
+.plot-point { fill: var(--accent); }
+.timeline-track { fill: var(--line); }
+.timeline-late { fill: #9b3224; }
+.day-timeline { display: block; width: 100%; min-width: 7rem; height: .75rem; }

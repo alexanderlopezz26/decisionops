@@ -2,6 +2,7 @@ import csv
 import json
 from functools import wraps
 
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q, Sum
@@ -11,11 +12,12 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
-from .forms import BacklogForm, ImportForm, PublishQueueForm, SimulationForm, WorkItemForm
-from .ingestion import MAX_BYTES, ImportError, import_csv
+from .day_planning import OPTIMIZED, day_plans, snapshot_cases
+from .forms import BacklogForm, DayCapacityForm, ImportForm, PublishQueueForm, SimulationForm, WorkItemForm
+from .ingestion import ImportError, import_csv
 from .models import AuditEvent, Case, ImportBatch, SimulationComparison, WorkItem, WorkQueue
 from .simulation import compare_backlog
-from .work_queue import QueueConflict, publish_day, update_item
+from .work_queue import ACTIVE, QueueConflict, publish_day, publish_optimized, update_item
 
 PAGE_SIZE = 25
 CASE_FIELDS = ("id", "external_id", "category", "created_at", "due_at", "impact", "estimated_effort_minutes", "status")
@@ -29,6 +31,11 @@ METRIC_LABELS = {
 QUEUE_EVENT_LABELS = {
     "publish_queue": "Published queue", "claim_work_item": "Took case", "release_work_item": "Returned case",
     "complete_work_item": "Completed case", "defer_work_item": "Deferred case",
+}
+QUEUE_VIEWS = {"all": "All cases", "available": "Available", "mine": "My work"}
+WORK_ITEM_MESSAGES = {
+    "claim": "Case assigned to you.", "release": "Case returned to the queue.",
+    "complete": "Case completed.", "defer": "Case deferred.",
 }
 
 
@@ -66,13 +73,6 @@ def _backlog(form):
 
 
 def _upload(request):
-    content_length = request.META.get("CONTENT_LENGTH", "")
-    if content_length.isascii() and content_length.isdecimal() and (
-        len(content_length) > 9 or int(content_length) > MAX_BYTES + 65_536
-    ):
-        form = ImportForm({})
-        form.add_error("file", "CSV exceeds the 2 MiB limit.")
-        return form, None
     form = ImportForm(request.POST, request.FILES)
     if form.is_valid():
         upload = form.cleaned_data["file"]
@@ -152,13 +152,87 @@ def simulations(request):
 @require_GET
 def simulation_detail(request, pk):
     comparison = _get_comparison(pk)
-    runs = list(comparison.runs.all())
+    if request.GET.get("policy") in OPTIMIZED:
+        return redirect(reverse("day-planning", args=[pk], query={
+            "capacity": comparison.daily_capacity, "objective": request.GET["policy"],
+        }))
+    runs = [entry for entry in comparison.runs.all() if entry.policy.name not in OPTIMIZED]
     run = _get_run(comparison, request.GET.get("policy", "weighted"))
     page = _page(run.items.all(), request)
     metrics = [(label, *(execution.metrics.get(key) for execution in runs)) for key, label in METRIC_LABELS.items()]
     return render(request, "simulation_detail.html", {"comparison": comparison, "runs": runs, "run": run,
                   "metrics": metrics, "page_obj": page, "items": _items(comparison, page),
                   "published_queues": comparison.work_queues.select_related("policy").order_by("day")})
+
+
+@login_required
+@require_GET
+def day_planning(request, pk):
+    comparison = get_object_or_404(SimulationComparison, pk=pk)
+    form = DayCapacityForm(request.GET if "capacity" in request.GET else None,
+                           initial={"capacity": comparison.daily_capacity, "objective": "maximum-impact"})
+    scenarios = []
+    limit_message = ""
+    objective = "maximum-impact"
+    try:
+        cases = snapshot_cases(comparison.input_snapshot)
+        capacities = [comparison.daily_capacity]
+        if form.is_bound and form.is_valid():
+            objective = form.cleaned_data["objective"] or objective
+            if form.cleaned_data["capacity"] != capacities[0]:
+                capacities.append(form.cleaned_data["capacity"])
+        for capacity in capacities:
+            plans = day_plans(cases, comparison.as_of, capacity)
+            objective_gain = plans[2].impact - plans[0].impact
+            scenarios.append({"capacity": capacity, "plans": plans,
+                              "gain": objective_gain,
+                              "best_on_time": max(plans, key=lambda plan: plan.on_time),
+                              "oversized": sum(case.effort > capacity for case in cases),
+                              "shortfall": max(0, sum(case.effort for case in cases) - capacity)})
+    except ValueError as error:
+        limit_message = str(error)
+    impact_max = max((plan.impact for scenario in scenarios for plan in scenario["plans"]), default=0) or 1
+    on_time_max = max((plan.on_time for scenario in scenarios for plan in scenario["plans"]), default=0) or 1
+    for scenario in scenarios:
+        points = {}
+        for number, plan in enumerate(scenario["plans"], start=1):
+            point = (48 + 300 * plan.impact // impact_max, 162 - 130 * plan.on_time // on_time_max)
+            points.setdefault(point, []).append(str(number))
+        scenario["points"] = [{"x": x, "y": y, "labels": ", ".join(labels)} for (x, y), labels in points.items()]
+    selected = next((plan for plan in scenarios[-1]["plans"] if plan.key == objective), None) if scenarios else None
+    page = _page(selected.selected, request) if selected else None
+    impact_change = scenarios[1]["plans"][2].impact - scenarios[0]["plans"][2].impact if len(scenarios) == 2 else None
+    baseline_only = len(scenarios) == 1 and (not form.is_bound or not form.errors)
+    timeline = []
+    for item in page or ():
+        case = item.ranked.case
+        finish = int((item.completed_at - comparison.as_of).total_seconds() / 60)
+        capacity = scenarios[-1]["capacity"]
+        timeline.append({"item": item, "start": (finish - case.effort) * 1000 // capacity,
+                         "width": max(1, case.effort * 1000 // capacity),
+                         "on_time": item.completed_at <= case.due_at})
+    return render(request, "day_planning.html", {"comparison": comparison, "form": form,
+                  "scenarios": scenarios, "selected_capacity": scenarios[-1]["capacity"] if scenarios else None,
+                  "impact_change": impact_change,
+                  "impact_max": impact_max, "on_time_max": on_time_max,
+                  "selected": selected, "can_publish": baseline_only and selected and selected.selected,
+                  "timeline": timeline,
+                  "page_obj": page, "limit_message": limit_message})
+
+
+@login_required
+@require_POST
+def publish_day_plan(request, pk):
+    get_object_or_404(SimulationComparison.objects.only("id"), pk=pk)
+    objective = request.POST.get("objective")
+    back = reverse("day-planning", args=[pk])
+    try:
+        queue = publish_optimized(pk, objective, request.user)
+    except ValueError as error:
+        return _queue_error(request, str(error), back, 400)
+    except QueueConflict as error:
+        return _queue_error(request, str(error), back, 409)
+    return redirect("work-queue", pk=queue.pk)
 
 
 @login_required
@@ -179,9 +253,18 @@ def work_queue(request, pk):
     summary = items.aggregate(
         total=Count("pk"), completed=Count("pk", filter=completed),
         on_time=Count("pk", filter=completed & Q(completed_at__lte=F("planned_due_at"))),
+        overdue=Count("pk", filter=Q(status__in=ACTIVE, planned_due_at__lt=timezone.now())),
         completed_planned=Sum("planned_minutes", filter=completed, default=0),
         actual=Sum("actual_minutes", default=0),
     )
+    summary["late"] = summary["completed"] - summary["on_time"]
+    summary["effort_delta"] = summary["actual"] - summary["completed_planned"]
+    # Compare the same completed cases, regardless of the current filter or page.
+    finished = list(items.filter(completed).values_list("pk", "completed_at"))
+    actual_order = {pk: position for position, (pk, _) in
+                    enumerate(sorted(finished, key=lambda row: (row[1], row[0])), start=1)}
+    sequence = {pk: (position, actual_order[pk]) for position, (pk, _) in enumerate(finished, start=1)}
+    summary["reordered"] = sum(planned != actual for planned, actual in sequence.values())
     events = list(AuditEvent.objects.filter(
         Q(action="publish_queue", entity_id=queue.pk)
         | Q(action__in=QUEUE_EVENT_LABELS.keys() - {"publish_queue"}, entity_id__in=queue.items.values("pk")),
@@ -190,8 +273,19 @@ def work_queue(request, pk):
                  .values_list("pk", "case__external_id"))
     activity = [(event, QUEUE_EVENT_LABELS[event.action], cases.get(event.entity_id) if event.action != "publish_queue" else None)
                 for event in events]
+    selected = request.GET.get("view", "all")
+    if selected not in QUEUE_VIEWS:
+        selected = "all"
+    if selected == "available":
+        items = items.filter(status=WorkItem.Status.QUEUED)
+    elif selected == "mine":
+        items = items.filter(status=WorkItem.Status.IN_PROGRESS, assignee=request.user)
+    page = _page(items, request)
+    for item in page:
+        item.completion_order = sequence.get(item.pk)
     return render(request, "work_queue.html", {"queue": queue, "summary": summary, "activity": activity,
-                                               "page_obj": _page(items, request)})
+                                               "queue_view": selected, "queue_views": QUEUE_VIEWS,
+                                               "page_obj": page})
 
 
 def _queue_error(request, message, return_url, status):
@@ -218,7 +312,12 @@ def publish_queue(request, pk):
 @require_POST
 def work_item_action(request, pk):
     item = get_object_or_404(WorkItem, pk=pk)
-    back = reverse("work-queue", args=[item.queue_id])
+    selected = request.POST.get("view")
+    query = {"view": selected} if selected in ("available", "mine") else {}
+    page = request.POST.get("page", "")
+    if 0 < len(page) <= 10 and page.isascii() and page.isdecimal() and int(page) > 1:
+        query["page"] = int(page)
+    back = reverse("work-queue", args=[item.queue_id], query=query)
     form = WorkItemForm(request.POST)
     if not form.is_valid():
         return _queue_error(request, " ".join(error for errors in form.errors.values() for error in errors), back, 400)
@@ -226,6 +325,7 @@ def work_item_action(request, pk):
         update_item(item, request.user, **form.cleaned_data)
     except QueueConflict as error:
         return _queue_error(request, str(error), back, 409)
+    messages.success(request, WORK_ITEM_MESSAGES[form.cleaned_data["action"]])
     return redirect(back)
 
 
@@ -323,7 +423,7 @@ def api_simulation(request, pk):
                          "days": comparison.days, "input_count": len(comparison.input_snapshot), "runs": [
                              {"policy": run.policy.name, "version": run.policy.version, "weights": run.policy.weights,
                               "metrics": run.metrics, "daily_minutes": run.daily_minutes, "elapsed_ms": run.elapsed_ms}
-                             for run in comparison.runs.all()]})
+                             for run in comparison.runs.all() if run.policy.name not in OPTIMIZED]})
 
 
 @api_access

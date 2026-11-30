@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DecisionOps architecture map</title>
+<style>
+  body { max-width: 62rem; margin: auto; padding: 1.5rem; font: 1rem/1.55 system-ui; color: #172838; background: #f4f7fa; }
+  a { color: #075178; }
+  a:focus-visible { outline: 3px solid #1c6a9c; outline-offset: 4px; }
+  section { background: white; border: 1px solid #9aafbf; border-radius: .5rem; padding: 1rem; }
+  .map { overflow-x: auto; }
+  .map svg { display: block; width: 100%; min-width: 36rem; max-width: 54rem; }
+  .map a rect { fill: white; stroke: #456b85; stroke-width: 1.5; }
+  .map a text { fill: #075178; }
+  .map a:hover rect, .map a:focus rect { stroke-width: 4; fill: #e4eff7; }
+  section { margin-block: 1rem; }
+  section:target { border-color: #075178; box-shadow: inset .25rem 0 #075178; }
+</style>
+<main>
+  <h1>DecisionOps architecture map</h1>
+  <p>Trace a case from CSV intake to a simulated plan and an operator decision.</p>
+  <nav class="map" aria-label="Case planning flow">
+    <svg viewBox="0 0 620 225" aria-label="Case planning graph">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#456b85"/></marker></defs>
+      <g fill="none" stroke="#456b85" stroke-width="2" marker-end="url(#arrow)">
+        <path d="M190 45H225"/><path d="M395 45H430"/><path d="M515 70V155"/>
+        <path d="M430 180H395"/><path d="M225 180H190"/>
+      </g>
+      <a href="#intake"><rect x="20" y="20" width="170" height="50" rx="8"/><text x="105" y="50" text-anchor="middle">CSV intake</text></a>
+      <a href="#snapshot"><rect x="225" y="20" width="170" height="50" rx="8"/><text x="310" y="50" text-anchor="middle">Saved snapshot</text></a>
+      <a href="#selection"><rect x="430" y="20" width="170" height="50" rx="8"/><text x="515" y="50" text-anchor="middle">Rank and optimize</text></a>
+      <a href="#comparison"><rect x="430" y="155" width="170" height="50" rx="8"/><text x="515" y="185" text-anchor="middle">Compare scenarios</text></a>
+      <a href="#operator"><rect x="225" y="155" width="170" height="50" rx="8"/><text x="310" y="185" text-anchor="middle">Publish and execute</text></a>
+      <a href="#persistence"><rect x="20" y="155" width="170" height="50" rx="8"/><text x="105" y="185" text-anchor="middle">Store and audit</text></a>
+    </svg>
+  </nav>
+  <section id="intake"><h2>CSV intake</h2>
+    <p>The importer validates effort, impact, dates and IDs and records cases and import errors. Capacity is entered as minutes for the shared pool when creating the comparison.</p>
+    <a href="operations/ingestion.py">CSV importer</a> · <a href="operations/forms.py">SimulationForm</a>
+  </section>
+  <section id="snapshot"><h2>Saved snapshot</h2>
+    <p><code>compare_backlog</code> freezes open cases at the reference time and persists the comparison, both policy runs, each allocation and an audit event in one transaction.</p>
+    <a href="operations/simulation.py">compare_backlog</a> · <a href="operations/models.py">Case, SimulationComparison and SimulationRun</a>
+  </section>
+  <section id="selection"><h2>Rank and select</h2>
+    <p><code>rank</code> orders by arrival or weighted score. <code>day_plans</code> also considers each eligible case once, keeping the greatest impact attainable for each minute budget. With cases A (5 min, 9 points), B (3 min, 6 points) and C (3 min, 6 points), FIFO takes A at 6 minutes and the exact selection takes B and C for 12 points.</p>
+    <p>If A is due at minute 5 and both B and C at minute 3, Protect deadlines can finish one case on time and selects A on its impact tie-break. The optimizer processes earliest due dates first, retaining the best (count, impact) at each exact elapsed minute. It excludes transitions past the current deadline.</p>
+    <a href="operations/decision.py">rank and allocate</a> · <a href="operations/day_planning.py">day_plans and exact optimizers</a>
+  </section>
+  <section id="comparison"><h2>Compare outcomes</h2>
+    <p>The authenticated view reads the same snapshot for both budgets. It plots impact against punctuality on a common scale and draws the selected cases on the day timeline. Changing the objective redraws the selection.</p>
+    <a href="operations/views.py">day_planning view</a> · <a href="templates/day_planning.html">Result template</a>
+  </section>
+  <section id="operator"><h2>Operator decision</h2>
+    <p>Operators publish from the saved comparison. A PostgreSQL transaction lock serializes publication across the shared pool. A case that would run 09:00–09:30 conflicts with an existing reservation at 09:15–09:45. A new slot starting at 09:45 can fit. Deferring active work releases its interval.</p>
+    <p>An optimized plan also checks current case data and refuses the entire publication if a selected case is unavailable. Protect deadlines checks whether publication timing would make the saved sequence late.</p>
+    <a href="operations/work_queue.py">publish_optimized, publish_day and update_item</a>
+  </section>
+  <section id="persistence"><h2>Store and audit</h2>
+    <p>PostgreSQL stores the policy, selected allocations, work queue and audit event together. Repeating publication with the same objective returns the same queue. The queue compares planned finish, logged completion and effort, and shows active past-due work.</p>
+    <p>Completion order compares the same completed cases. If the plan schedules A before B and operators finish B before A, both positions change. With B complete and A still open, the completed subset contains only B, so its position has not changed.</p>
+    <a href="operations/models.py">PolicyVersion, SimulationItem, WorkQueue, WorkItem and AuditEvent</a>
+  </section>
+  <section><h2>Evidence</h2>
+    <p>Arrows describe the workflow derived from source. Navigation from simulation to capacity exploration and subsequent manual publication was exercised through Django routes with synthetic cases. The effect of a smaller budget depends on case sizes and impacts.</p>
+    <a href="tests/test_web.py">Route verification</a> · <a href="tests/test_day_planning.py">Exhaustive oracles</a> · <a href="tests/test_work_queue.py">Capacity and queue tests</a> · <a href="DEVELOPANYTHING_EVALUATION_FINAL.md">Revision and evaluation</a>
+  </section>
+</main>
+</html>

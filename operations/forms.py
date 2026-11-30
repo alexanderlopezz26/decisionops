@@ -1,5 +1,6 @@
 from django import forms
 
+from .day_planning import OPTIMIZED
 from .ingestion import MAX_BYTES
 from .models import Case
 
@@ -38,6 +39,11 @@ class SimulationForm(forms.Form):
         if not 1900 <= value.year <= 2100:
             raise forms.ValidationError("Choose a reference year between 1900 and 2100.")
         return value
+
+
+class DayCapacityForm(forms.Form):
+    capacity = forms.IntegerField(label="Alternative minutes", min_value=0, max_value=1440)
+    objective = forms.ChoiceField(choices=OPTIMIZED, required=False)
 
 
 class PublishQueueForm(forms.Form):
