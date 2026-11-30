@@ -13,9 +13,10 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from .day_planning import OPTIMIZED, day_plans, snapshot_cases
-from .forms import BacklogForm, DayCapacityForm, ImportForm, PublishQueueForm, SimulationForm, WorkItemForm
+from .forms import BacklogForm, DayCapacityForm, ImportForm, PublishQueueForm, ReplanForm, SimulationForm, WorkItemForm
 from .ingestion import ImportError, import_csv
 from .models import AuditEvent, Case, ImportBatch, SimulationComparison, WorkItem, WorkQueue
+from .replanning import preview_replan, queue_window
 from .simulation import compare_backlog
 from .work_queue import ACTIVE, QueueConflict, publish_day, publish_optimized, update_item
 
@@ -286,6 +287,24 @@ def work_queue(request, pk):
     return render(request, "work_queue.html", {"queue": queue, "summary": summary, "activity": activity,
                                                "queue_view": selected, "queue_views": QUEUE_VIEWS,
                                                "page_obj": page})
+
+
+@login_required
+@require_GET
+def replan_queue(request, pk):
+    queue = get_object_or_404(WorkQueue.objects.select_related("comparison", "policy"), pk=pk)
+    start, end = queue_window(queue)
+    default_resume = min(max(timezone.now(), start), end)
+    form = ReplanForm(request.GET or None, initial={"resume": default_resume, "strategy": queue.policy.name})
+    preview = None
+    if form.is_valid():
+        try:
+            preview = preview_replan(queue, **form.cleaned_data)
+        except ValueError as exc:
+            form.add_error(None, str(exc))
+    return render(request, "replan_queue.html", {
+        "queue": queue, "window_start": start, "window_end": end, "form": form, "preview": preview,
+    })
 
 
 def _queue_error(request, message, return_url, status):

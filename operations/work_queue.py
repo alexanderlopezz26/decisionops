@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .day_planning import OPTIMIZED, day_plans, snapshot_cases
@@ -22,15 +23,21 @@ def _lock_shared_capacity():
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", [CAPACITY_LOCK])
 
 
+def capacity_reservations(start, end):
+    # A case lasting at most 24 hours cannot overlap if its planned finish is any later.
+    return Q(plan__completed_at__gt=start, plan__completed_at__lt=end + timedelta(days=1)) & ~Q(
+        status=WorkItem.Status.DEFERRED,
+    )
+
+
 def _check_shared_capacity(items):
     windows = sorted((item.plan.completed_at - timedelta(minutes=item.planned_minutes), item.plan.completed_at)
                      for item in items)
     earliest = windows[0][0]
     latest = max(end for _, end in windows)
-    # A case lasting at most 24 hours cannot overlap if its planned finish is any later.
-    reserved = WorkItem.objects.filter(
-        plan__completed_at__gt=earliest, plan__completed_at__lt=latest + timedelta(days=1),
-    ).exclude(status=WorkItem.Status.DEFERRED).values_list("plan__completed_at", "planned_minutes", "queue_id")
+    reserved = WorkItem.objects.filter(capacity_reservations(earliest, latest)).values_list(
+        "plan__completed_at", "planned_minutes", "queue_id",
+    )
     previous = iter(sorted((end - timedelta(minutes=minutes), end, queue_id)
                            for end, minutes, queue_id in reserved))
     occupied = next(previous, None)

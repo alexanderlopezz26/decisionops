@@ -54,7 +54,9 @@
   <section id="operator"><h2>Operator decision</h2>
     <p>Operators publish from the saved comparison. A PostgreSQL transaction lock serializes publication across the shared pool. A case that would run 09:00–09:30 conflicts with an existing reservation at 09:15–09:45. A new slot starting at 09:45 can fit. Deferring active work releases its interval.</p>
     <p>An optimized plan also checks current case data and refuses the entire publication if a selected case is unavailable. Protect deadlines checks whether publication timing would make the saved sequence late.</p>
+    <p>After an interruption, the queue can preview a new sequence for its deferred cases. It reads current progress, subtracts the shared reservations and passes the largest remaining gap to the existing planner. The published queue stays available for comparison.</p>
     <a href="operations/work_queue.py">publish_optimized, publish_day and update_item</a>
+    · <a href="operations/replanning.py">preview_replan</a> · <a href="tests/test_replanning.py">Interruption rehearsal</a>
   </section>
   <section id="persistence"><h2>Store and audit</h2>
     <p>Optimized publication saves the new run, selected allocations, work queue and audit event in one transaction. FIFO and Weighted reuse saved allocations. Repeating publication with the same policy returns the same queue. The queue compares planned finish, logged completion and effort, and shows active past-due work.</p>

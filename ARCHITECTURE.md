@@ -26,6 +26,10 @@ A `WorkQueue` publishes one simulation day and one policy version. `WorkItem` li
 
 Operators can take available work, return their work, defer it with a reason, or record actual minutes and complete it. Taking, returning, deferring and completing use the same case lock as publication. Completion records the actual timestamp, closes the case and writes an audit event in the same transaction. It removes the closed case from future simulations. Deferral frees its reservation for a fresh plan. Queue reporting uses the frozen SLA deadline and compares planned and actual minutes over the same completed cases.
 
+### Replanning preview
+
+The authenticated queue preview reads its published items, live case fields and shared reservations in one database statement. It derives the free intervals after an operator-selected resume time by merging overlapping reservations and clipping to the original day. The widest whole-minute gap becomes the budget for the existing planner. Only open, deferred cases from that queue without an active reservation can enter the alternative. The snapshot is the recorded state at the time of the read. A preview creates no work items, runs or audit events. Any later publication uses the existing transactional checks.
+
 ## Security and scope
 
 Database constraints enforce identifiers and relationships. Django sessions and CSRF protect the interface and API. Every account is a trusted operator in a single local workspace. Size limits, strict parsing and validation protect ingestion. The CSV export prefixes formula-like strings for safer spreadsheet use. The simulator never modifies backlog status. Deploying beyond loopback would require a production security configuration and a separate authorization review.

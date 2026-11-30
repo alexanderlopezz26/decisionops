@@ -16,6 +16,7 @@
   </ul>
   {% if summary.completed > 1 %}<p><strong>{{ summary.reordered }} of {{ summary.completed }}</strong> completed cases changed position. Order compares only completed cases, using planned and logged finish times.</p>{% endif %}
   {% if queue.excluded_count %}<p>{{ queue.excluded_count }} planned cases were already closed, unavailable or reserved when published.</p>{% endif %}
+  <p><a href="{% url 'replan-queue' queue.pk %}">Preview replanning</a></p>
 </section>
 <section class="panel"><h2>Scheduled work</h2>
   <nav class="policies" aria-label="Queue views">

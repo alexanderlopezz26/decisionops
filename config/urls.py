@@ -17,6 +17,7 @@ urlpatterns = [
     path("simulations/<int:pk>/publish/", views.publish_queue, name="publish-queue"),
     path("work-queues/", views.work_queues, name="work-queues"),
     path("work-queues/<int:pk>/", views.work_queue, name="work-queue"),
+    path("work-queues/<int:pk>/replan/", views.replan_queue, name="replan-queue"),
     path("work-items/<int:pk>/actions/", views.work_item_action, name="work-item-action"),
     path("api/v1/cases/", views.api_cases, name="api-cases"),
     path("api/v1/cases/<int:pk>/", views.api_case, name="api-case"),

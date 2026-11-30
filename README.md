@@ -2,7 +2,7 @@
 
 DecisionOps helps an operations coordinator decide which cases fit into a limited workday and check how the team executed the plan. Import a CSV, review invalid rows, compare scheduling strategies, publish a day to a shared queue and record what operators actually completed. Django serves the web interface and JSON API, PostgreSQL stores the plan and its audit trail, and the scheduling engine uses Python.
 
-**Current candidate** is `0.3.0-rc.2`. Read the [architecture](ARCHITECTURE.md), open the [offline architecture map](architecture-map.html) from a checkout, or follow the [Spanish interview guide](PORTFOLIO_GUIDE.md).
+**Current candidate** is `0.3.0-rc.3`. Read the [architecture](ARCHITECTURE.md), open the [offline architecture map](architecture-map.html) from a checkout, or follow the [Spanish interview guide](PORTFOLIO_GUIDE.md).
 
 ## Run locally
 
@@ -34,6 +34,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not create the local operator account.' 
 Open `http://127.0.0.1:8000/` and sign in with the account you just created. Keep the development server on loopback. Press `Ctrl+C` to stop it and run the same `runserver` command to restart it. Reuse your private `DJANGO_SECRET_KEY` to preserve signed sessions across restarts and enter a fresh local key for a new installation.
 
 If `py` is unavailable, use the full path to your Windows Python 3.15 executable in the venv command. `check_local_database` checks the configured loopback connection and reads the server's actual version before migrations. If the check fails, stop and resolve the reported blocker before continuing. For connection errors, check the service, database, role, password, port and local network access. For patch-level errors, follow the PostgreSQL security release instructions and rerun the check. If the test suite cannot create its database, switch to your dedicated local test role with `CREATEDB`. A missing dependency or hash mismatch calls for checking the architecture and source of the wheel. The reference lock targets Windows x64 specifically.
+
+CPython 3.15 is the reference setup and is recommended for reproducing this checkout on Windows x64. The suite was run on 3.15.2 with the existing hash-locked environment. Django 6.1.3 sets a dependency floor of 3.12 and declares compatibility with 3.12–3.15. The psycopg binary wheel also needs a match for the Python ABI and OS. The pinned driver publishes Windows and Linux x86-64 wheels for those series. Python 3.12–3.14 and Linux remain portability candidates. A reproducible install there needs its own reviewed wheel lock. [Django compatibility](https://docs.djangoproject.com/en/6.1/releases/6.1/#python-compatibility) · [Driver release files](https://pypi.org/project/psycopg-binary/3.3.9/#files)
 
 To install offline on a compatible Windows x64 machine, first acquire the verified wheels on a machine with public PyPI access. Run the following commands in their respective environments. Wheel files belong in a local directory outside the tracked source tree. The application uses PostgreSQL on loopback during normal use.
 
@@ -120,7 +122,7 @@ The session-authenticated JSON API uses Django's CSRF checks on requests that mo
 
 ## Tests and evaluation
 
-After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. The candidate passed 41 tests on this path, including a synthetic Django route workflow with CSRF checks enabled. The offline run excludes three PostgreSQL concurrency variants, one for imports and two for publication and claims. Native verification of the candidate's shared-capacity races and PostgreSQL restoration remains pending. See the [validation report](DEVELOPANYTHING_EVALUATION_FINAL.md).
+After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. The offline run excludes three PostgreSQL concurrency variants, one for imports and two for publication and claims. Native verification of the candidate's shared-capacity races and PostgreSQL restoration remains pending. See the [validation report](DEVELOPANYTHING_EVALUATION_FINAL.md).
 
 Run the verification script after migrating. It runs the local database check first among the Django commands, then verifies system setup, migrations and the test suite.
 
@@ -183,3 +185,11 @@ Run the synthetic benchmark after installing the locked environment.
 ```powershell
 & ./.venv/Scripts/python.exe manage.py benchmark_day --settings=config.test_sqlite
 ```
+
+## Preview replanning after an interruption
+
+From a published queue, open **Preview replanning**. Set a resume time within its original daily window, then pick a strategy. The preview compares the published finish, logged completion and any proposed finish for each case. It considers only open cases deferred from that queue and excludes cases that already have another active reservation.
+
+The preview subtracts active and completed bookings from all queues, then proposes work in the largest continuous free gap using whole minutes. **Free minutes** sums capacity across all gaps. A case can remain pending even when that total exceeds its effort. The exact strategies optimize within the chosen gap. A later publication still uses the normal review and conflict checks.
+
+To try it with the three-case CSV above, publish FIFO at 60 minutes, complete **DEMO-B** and defer **DEMO-A**. Open the preview and set the resume time to `2026-01-02 09:00` UTC. The first 30 minutes are available for **DEMO-A**. **DEMO-B** keeps its published interval and shows the logged finish. This example uses the current recorded progress with a fixed scenario time.

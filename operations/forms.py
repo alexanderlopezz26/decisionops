@@ -3,6 +3,7 @@ from django import forms
 from .day_planning import OPTIMIZED
 from .ingestion import MAX_BYTES
 from .models import Case
+from .replanning import REPLAN_STRATEGIES
 
 
 class ImportForm(forms.Form):
@@ -44,6 +45,13 @@ class SimulationForm(forms.Form):
 class DayCapacityForm(forms.Form):
     capacity = forms.IntegerField(label="Alternative minutes", min_value=0, max_value=1440)
     objective = forms.ChoiceField(choices=OPTIMIZED, required=False)
+
+
+class ReplanForm(forms.Form):
+    resume = forms.DateTimeField(label="Resume time (UTC)", widget=forms.DateTimeInput(
+        format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local", "step": "1"},
+    ))
+    strategy = forms.ChoiceField(choices=REPLAN_STRATEGIES)
 
 
 class PublishQueueForm(forms.Form):
