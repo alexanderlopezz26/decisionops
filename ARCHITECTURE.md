@@ -30,6 +30,8 @@ Operators can take available work, return their work, defer it with a reason, or
 
 The authenticated queue preview reads its published items, live case fields and shared reservations in one database statement. It derives the free intervals after an operator-selected resume time by merging overlapping reservations and clipping to the original day. The widest whole-minute gap becomes the budget for the existing planner. Only open, deferred cases from that queue without an active reservation can enter the alternative. The snapshot is the recorded state at the time of the read. A preview creates no work items, runs or audit events. Any later publication uses the existing transactional checks.
 
+For a pending case whose deadline falls in the published day, the SLA check tests whether its duration fits into any free interval before the deadline. This is a per-case feasibility check. Multiple individually feasible cases may compete for the same interval.
+
 ## Security and scope
 
 Database constraints enforce identifiers and relationships. Django sessions and CSRF protect the interface and API. Every account is a trusted operator in a single local workspace. Size limits, strict parsing and validation protect ingestion. The CSV export prefixes formula-like strings for safer spreadsheet use. The simulator never modifies backlog status. Deploying beyond loopback would require a production security configuration and a separate authorization review.

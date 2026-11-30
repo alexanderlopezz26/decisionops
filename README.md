@@ -192,4 +192,6 @@ From a published queue, open **Preview replanning**. Set a resume time within it
 
 The preview subtracts active and completed bookings from all queues, then proposes work in the largest continuous free gap using whole minutes. **Free minutes** sums capacity across all gaps. A case can remain pending even when that total exceeds its effort. The exact strategies optimize within the chosen gap. A later publication still uses the normal review and conflict checks.
 
+For a pending case due within the published day, **No free slot before deadline** means the whole case cannot fit on time in any free gap. **No finish proposed** leaves the SLA outcome open. The preview checks each case against the current bookings and applies the selected strategy only in the chosen gap.
+
 To try it with the three-case CSV above, publish FIFO at 60 minutes, complete **DEMO-B** and defer **DEMO-A**. Open the preview and set the resume time to `2026-01-02 09:00` UTC. The first 30 minutes are available for **DEMO-A**. **DEMO-B** keeps its published interval and shows the logged finish. This example uses the current recorded progress with a fixed scenario time.

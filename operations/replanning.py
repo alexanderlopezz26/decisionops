@@ -83,8 +83,16 @@ def preview_replan(queue, resume, strategy):
             row["due"] = item.case.due_at
             row["sla"] = "Projected late" if estimate.completed_at > item.case.due_at else "Projected on time"
         elif row["disposition"] == "Pending":
-            row["due"] = item.case.due_at
-            row["sla"] = "Already overdue" if item.case.due_at <= resume else "No finish proposed"
+            due = item.case.due_at
+            duration = item.case.estimated_effort_minutes * MINUTE
+            row["due"] = due
+            if due <= resume:
+                row["sla"] = "Already overdue"
+            # Check each free gap independently. A case needs one uninterrupted slot.
+            elif due <= day_end and not any(start + duration <= min(end, due) for start, end in gaps):
+                row["sla"] = "No free slot before deadline"
+            else:
+                row["sla"] = "No finish proposed"
         elif item.status in ACTIVE:
             row["due"] = item.planned_due_at
             if item.planned_due_at <= resume:

@@ -82,8 +82,13 @@ def test_replan_previews_progress_without_changing_the_published_plan(client, dj
     assert rows["D"]["minutes"] == 25 and rows["D"]["item"].planned_minutes == 20
     assert rows["D"]["sla"] == "Projected late"
     assert rows["B"]["disposition"] == "Pending"
+    assert rows["B"]["sla"] == "No finish proposed"
     assert b"Projected late" in result.content
-    assert [item.ranked.case.external_id for item in preview("protect-deadlines").context["preview"]["plan"].selected] == ["B"]
+    protected = preview("protect-deadlines")
+    assert [item.ranked.case.external_id for item in protected.context["preview"]["plan"].selected] == ["B"]
+    missed = next(row for row in protected.context["preview"]["rows"] if row["item"].case.external_id == "D")
+    assert missed["sla"] == "No free slot before deadline"
+    assert b"No free slot before deadline" in protected.content
     assert preview("fifo", "2026-01-02T11:00").context["preview"]["slot_capacity"] == 0
     assert preview("fifo", "2026-01-02T11:01").context["form"].non_field_errors()
     assert "strategy" in preview("unknown").context["form"].errors
@@ -101,6 +106,13 @@ def test_replan_previews_progress_without_changing_the_published_plan(client, dj
     assert client.post(later_action, {"action": "complete", "actual_minutes": 24}).status_code == 302
     row = next(row for row in preview("fifo").context["preview"]["rows"] if row["item"].case.external_id == "D")
     assert row["disposition"] == "Case closed"
+
+    # B fits exactly at the deadline in the smaller gap, even though the preview uses the later gap.
+    Case.objects.filter(external_id="B").update(due_at=at(40))
+    data = preview("protect-deadlines").context["preview"]
+    row = next(row for row in data["rows"] if row["item"].case.external_id == "B")
+    assert row["disposition"] == "Pending"
+    assert row["sla"] == "No finish proposed"
 
     client.logout()
     assert client.get(replan_url).status_code == 302
