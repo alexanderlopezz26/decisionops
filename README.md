@@ -122,7 +122,7 @@ The session-authenticated JSON API uses Django's CSRF checks on requests that mo
 
 ## Tests and evaluation
 
-After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. The offline run excludes three PostgreSQL concurrency variants, one for imports and two for publication and claims. Native verification of the candidate's shared-capacity races and PostgreSQL restoration remains pending. See the [validation report](DEVELOPANYTHING_EVALUATION_FINAL.md).
+After installing the locked dependencies, run `& ./scripts/verify.ps1 -OfflineTests` for an in-memory SQLite rehearsal. The offline run excludes three PostgreSQL concurrency variants, one for imports and two for publication and claims. Native verification of the candidate's shared-capacity races and PostgreSQL restoration remains pending. See the [multi-window benchmark and validation evidence](docs/MULTI_WINDOW_BENCHMARK.md).
 
 Run the verification script after migrating. It runs the local database check first among the Django commands, then verifies system setup, migrations and the test suite.
 
