@@ -1,55 +1,107 @@
 {% extends 'base.html' %}
-{% block title %}First-day capacity · DecisionOps{% endblock %}
+{% block title %}First-day capacity — DecisionOps{% endblock %}
 {% block content %}
-<a href="{% url 'simulation-detail' comparison.pk %}">Back to comparison</a>
-<h1>First-day capacity</h1>
-<p>Simulated from {{ comparison.input_snapshot|length }} open cases at {{ comparison.as_of|date:'Y-m-d H:i' }} UTC. Each case needs one uninterrupted slot in a single shared day.</p>
-{% if limit_message %}<p role="status">{{ limit_message }}</p>{% else %}
-<form class="panel fields" method="get">{{ form.as_p }}<button>Compare capacity</button></form>
-{% if impact_change is not None %}<p role="status">Changing the capacity changes the maximum impact by {{ impact_change }} points.</p>{% endif %}
-{% for scenario in scenarios %}
-<section class="panel"><h2>{% if forloop.first %}Saved capacity{% else %}Alternative capacity{% endif %} · {{ scenario.capacity }} min</h2>
-<figure class="tradeoff">
-  <svg viewBox="0 0 420 210" role="img" aria-label="Impact points versus cases finished on time. Values are listed below.">
-    <path d="M48 32V162H348" fill="none" stroke="currentColor"/>
-    <text x="48" y="17">Cases on time</text>
-    <text x="42" y="36" text-anchor="end">{{ on_time_max }}</text>
-    <text x="42" y="168" text-anchor="end">0</text>
-    <text x="348" y="182" text-anchor="end">{{ impact_max }}</text>
-    <text x="198" y="203" text-anchor="middle">Impact points</text>
-    {% for point in scenario.points %}
-      <circle cx="{{ point.x }}" cy="{{ point.y }}" r="5" class="plot-point"/>
-      <text x="{{ point.x }}" y="{{ point.y }}" dx="9" dy="-8">{{ point.labels }}</text>
-    {% endfor %}
-  </svg>
-  <figcaption>Numbers identify strategies in the table. Both charts use the same scale.</figcaption>
-</figure>
-<div class="table-wrap"><table><thead><tr><th>Strategy</th><th>Impact points</th><th>Cases</th><th>On time</th><th>Minutes used</th></tr></thead><tbody>
-{% for plan in scenario.plans %}<tr><th scope="row">{{ forloop.counter }}. {{ plan.strategy }}</th><td>{{ plan.impact }}</td><td>{{ plan.selected|length }}</td><td>{{ plan.on_time }}</td>
-<td>{% if scenario.capacity %}<meter min="0" max="{{ scenario.capacity }}" value="{{ plan.minutes }}" aria-label="{{ plan.strategy }} minutes used"></meter>{% endif %} {{ plan.minutes }} / {{ scenario.capacity }}</td></tr>{% endfor %}
-</tbody></table></div>
-<p>Maximizing impact gains {{ scenario.gain }} points over FIFO. Clearing every case needs {{ scenario.shortfall }} additional minutes at this capacity. {{ scenario.oversized }} cases individually exceed the budget.</p>
-{% if scenario.best_on_time.on_time > scenario.plans.2.on_time %}<p>For more on-time completions among these plans, consider {{ scenario.best_on_time.strategy }} ({{ scenario.best_on_time.on_time }} on time, {{ scenario.best_on_time.impact }} impact points).</p>{% endif %}
-</section>{% endfor %}
-<section class="panel"><h2>{{ selected.strategy }} · {{ selected_capacity }} min</h2>
-{% if selected.key == 'protect-deadlines' %}
-<p>All selected cases finish by their deadline in this simulation. The plan maximizes their count, then impact, then prefers less effort. Cases run in earliest-deadline order.</p>
+<div class="heading">
+  <h1>First-day capacity</h1>
+  <a class="button button-ghost" href="{% url 'simulation-detail' comparison.pk %}">Back to comparison</a>
+</div>
+<p class="lead">Simulated from {{ comparison.input_snapshot|length }} open cases at {{ comparison.as_of|date:'Y-m-d H:i' }} UTC. Each case needs one uninterrupted slot in a single shared day.</p>
+{% if limit_message %}
+  <div class="notice notice-warn" role="status"><p>{{ limit_message }}</p></div>
 {% else %}
-<p>The plan maximizes total impact, then prefers less effort. Cases run in FIFO order and may finish after their deadlines.</p>
+  <form class="panel fields" method="get">{{ form.as_p }}<button>Compare capacity</button></form>
+  {% if impact_change is not None %}
+    <div class="notice" role="status"><p>Changing the capacity changes the maximum impact by <strong>{{ impact_change }} points</strong>.</p></div>
+  {% endif %}
+  {% for scenario in scenarios %}
+    <section class="panel">
+      <div class="heading">
+        <h2>{% if forloop.first %}Saved capacity{% else %}Alternative capacity{% endif %}</h2>
+        <span class="badge badge-info">{{ scenario.capacity }} min</span>
+      </div>
+      <figure class="tradeoff">
+        <svg viewBox="0 0 420 210" role="img" aria-label="Impact points versus cases finished on time. Values are listed below.">
+          <path d="M48 32V162H348" fill="none" stroke="currentColor"/>
+          <text x="48" y="17">Cases on time</text>
+          <text x="42" y="36" text-anchor="end">{{ on_time_max }}</text>
+          <text x="42" y="168" text-anchor="end">0</text>
+          <text x="348" y="182" text-anchor="end">{{ impact_max }}</text>
+          <text x="198" y="203" text-anchor="middle">Impact points</text>
+          {% for point in scenario.points %}
+            <circle cx="{{ point.x }}" cy="{{ point.y }}" r="5.5" class="plot-point"/>
+            <text x="{{ point.x }}" y="{{ point.y }}" dx="9" dy="-8">{{ point.labels }}</text>
+          {% endfor %}
+        </svg>
+        <figcaption>Numbers identify strategies in the table. Both charts use the same scale.</figcaption>
+      </figure>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Strategy</th><th scope="col">Impact points</th><th scope="col">Cases</th><th scope="col">On time</th><th scope="col">Minutes used</th></tr></thead>
+          <tbody>
+            {% for plan in scenario.plans %}
+              <tr>
+                <th scope="row">{{ forloop.counter }}. {{ plan.strategy }}</th>
+                <td><strong>{{ plan.impact }}</strong></td>
+                <td>{{ plan.selected|length }}</td>
+                <td>{{ plan.on_time }}</td>
+                <td>{% if scenario.capacity %}<meter min="0" max="{{ scenario.capacity }}" value="{{ plan.minutes }}" aria-label="{{ plan.strategy }} minutes used"></meter>{% endif %} {{ plan.minutes }} / {{ scenario.capacity }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p>Maximizing impact gains {{ scenario.gain }} points over FIFO. Clearing every case needs {{ scenario.shortfall }} additional minutes at this capacity. {{ scenario.oversized }} cases individually exceed the budget.</p>
+      {% if scenario.best_on_time.on_time > scenario.plans.2.on_time %}
+        <p>For more on-time completions among these plans, consider {{ scenario.best_on_time.strategy }} ({{ scenario.best_on_time.on_time }} on time, {{ scenario.best_on_time.impact }} impact points).</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+  <section class="panel">
+    <div class="heading">
+      <h2>{{ selected.strategy }}</h2>
+      <span class="badge badge-info">{{ selected_capacity }} min</span>
+    </div>
+    {% if selected.key == 'protect-deadlines' %}
+      <p class="lead">All selected cases finish by their deadline in this simulation. The plan maximizes their count, then impact, then prefers less effort. Cases run in earliest-deadline order.</p>
+    {% else %}
+      <p class="lead">The plan maximizes total impact, then prefers less effort. Cases run in FIFO order and may finish after their deadlines.</p>
+    {% endif %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Case</th><th scope="col">Impact</th><th scope="col">Minutes</th><th scope="col">Finish (UTC)</th><th scope="col">Timeline</th></tr></thead>
+        <tbody>
+          {% for row in timeline %}{% with item=row.item %}
+            <tr>
+              <th scope="row">{{ item.ranked.case.external_id }}</th>
+              <td><strong>{{ item.ranked.case.impact }}</strong></td>
+              <td>{{ item.ranked.case.effort }}</td>
+              <td>
+                {{ item.completed_at|date:'Y-m-d H:i' }}
+                <span class="badge {% if row.on_time %}badge-ok{% else %}badge-danger{% endif %}">{% if row.on_time %}On time{% else %}Late{% endif %}</span>
+              </td>
+              <td>
+                <svg class="day-timeline" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
+                  <rect width="1000" height="24" class="timeline-track"/>
+                  <rect x="{{ row.start }}" width="{{ row.width }}" height="24" class="{% if row.on_time %}plot-point{% else %}timeline-late{% endif %}"/>
+                </svg>
+              </td>
+            </tr>
+          {% endwith %}{% empty %}
+            <tr><td colspan="5" class="empty-state">{% if selected.key == 'protect-deadlines' %}No case can finish by its deadline within this budget.{% else %}No positive-impact case fits this budget.{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include 'pagination.html' %}
+    {% if can_publish %}
+      <form class="publish-queue" method="post" action="{% url 'publish-day-plan' comparison.pk %}">
+        {% csrf_token %}<input type="hidden" name="objective" value="{{ selected.key }}">
+        <p>Review the {{ selected.selected|length }} selected cases before creating the day-one work queue.</p>
+        <button>Publish {{ selected.strategy }}</button>
+      </form>
+    {% elif scenarios|length == 2 %}
+      <p class="lead">Save a new simulation at the alternative capacity to publish its selection.</p>
+    {% endif %}
+  </section>
 {% endif %}
-<div class="table-wrap"><table><thead><tr><th>Case</th><th>Impact</th><th>Minutes</th><th>Finish (UTC)</th><th>Timeline</th></tr></thead><tbody>
-{% for row in timeline %}{% with item=row.item %}<tr><th scope="row">{{ item.ranked.case.external_id }}</th><td>{{ item.ranked.case.impact }}</td><td>{{ item.ranked.case.effort }}</td><td>{{ item.completed_at|date:'Y-m-d H:i' }} · {% if row.on_time %}On time{% else %}Late{% endif %}</td>
-<td><svg class="day-timeline" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
-  <rect width="1000" height="24" class="timeline-track"/>
-  <rect x="{{ row.start }}" width="{{ row.width }}" height="24" class="{% if row.on_time %}plot-point{% else %}timeline-late{% endif %}"/>
-</svg></td></tr>{% endwith %}
-{% empty %}<tr><td colspan="5">{% if selected.key == 'protect-deadlines' %}No case can finish by its deadline within this budget.{% else %}No positive-impact case fits this budget.{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% include 'pagination.html' %}
-{% if can_publish %}
-<form method="post" action="{% url 'publish-day-plan' comparison.pk %}">
-  {% csrf_token %}<input type="hidden" name="objective" value="{{ selected.key }}">
-  <p>Review the {{ selected.selected|length }} selected cases before creating the day-one work queue.</p>
-  <button>Publish {{ selected.strategy }}</button>
-</form>
-{% elif scenarios|length == 2 %}<p>Save a new simulation at the alternative capacity to publish its selection.</p>{% endif %}
-</section>{% endif %}
 {% endblock %}

@@ -1,10 +1,20 @@
 {% extends 'base.html' %}
-{% block title %}Queue {{ queue.pk }} · DecisionOps{% endblock %}
+{% block title %}Queue {{ queue.pk }} — DecisionOps{% endblock %}
 {% block content %}
-<div class="heading"><h1>Queue {{ queue.pk }}</h1><a href="{% url 'work-queues' %}">All work queues</a></div>
-<p>{{ queue.policy.name|upper }} v{{ queue.policy.version }} · Day {{ queue.day }} · <a href="{% url 'simulation-detail' queue.comparison_id %}?policy={{ queue.policy.name }}">Source comparison</a></p>
+<div class="heading">
+  <h1>Queue {{ queue.pk }}</h1>
+  <a class="button button-ghost" href="{% url 'work-queues' %}">All work queues</a>
+</div>
+<ul class="meta-bar" aria-label="Queue metadata">
+  <li><span class="badge badge-info">{{ queue.policy.name|upper }} v{{ queue.policy.version }}</span></li>
+  <li><span class="meta-label">Day</span> {{ queue.day }}</li>
+  <li><a href="{% url 'simulation-detail' queue.comparison_id %}?policy={{ queue.policy.name }}">Source comparison</a></li>
+</ul>
 <section class="panel">
-  <h2>Execution</h2>
+  <div class="heading">
+    <h2>Execution</h2>
+    <a class="button button-ghost" href="{% url 'replan-queue' queue.pk %}">Preview replanning</a>
+  </div>
   <ul class="queue-summary">
     <li><strong>{{ summary.completed }} / {{ summary.total }}</strong> completed</li>
     <li><strong>{{ summary.on_time }}</strong> completed by SLA</li>
@@ -15,53 +25,98 @@
     {% if summary.completed %}<li><strong>{{ summary.effort_delta|stringformat:"+d" }} min</strong> logged versus planned</li>{% endif %}
   </ul>
   {% if summary.completed > 1 %}<p><strong>{{ summary.reordered }} of {{ summary.completed }}</strong> completed cases changed position. Order compares only completed cases, using planned and logged finish times.</p>{% endif %}
-  {% if queue.excluded_count %}<p>{{ queue.excluded_count }} planned cases were already closed, unavailable or reserved when published.</p>{% endif %}
-  <p><a href="{% url 'replan-queue' queue.pk %}">Preview replanning</a></p>
+  {% if queue.excluded_count %}<p class="lead">{{ queue.excluded_count }} planned cases were already closed, unavailable or reserved when published.</p>{% endif %}
 </section>
-<section class="panel"><h2>Scheduled work</h2>
+<section class="panel">
+  <h2>Scheduled work</h2>
   <nav class="policies" aria-label="Queue views">
     {% for key, label in queue_views.items %}
       <a href="?view={{ key }}"{% if key == queue_view %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
-  <div class="table-wrap"><table>
-  <thead><tr><th scope="col">Case</th><th scope="col">Due (UTC)</th><th scope="col">Planned effort</th><th scope="col">Finish (UTC)</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
-  <tbody>{% for item in page_obj %}
-    <tr><th scope="row">{{ item.case.external_id }}</th><td>{{ item.planned_due_at|date:'Y-m-d H:i' }}</td><td>{{ item.planned_minutes }} min</td>
-      <td>{{ item.plan.completed_at|date:'Y-m-d H:i' }} planned{% if item.completed_at %}<br>{{ item.completed_at|date:'Y-m-d H:i' }} logged
-        {% if summary.completed > 1 %}<br>Order {{ item.completion_order.0 }} planned · {{ item.completion_order.1 }} logged{% endif %}{% endif %}</td>
-      <td>{{ item.get_status_display }}{% if item.assignee %}<br>{{ item.assignee.get_username }}{% endif %}
-        {% if item.actual_minutes %}<br>{{ item.actual_minutes }} min logged{% endif %}{% if item.defer_reason %}<br>{{ item.defer_reason }}{% endif %}
-      </td>
-      <td>{% if item.status == 'queued' or item.status == 'in_progress' and item.assignee_id == user.id %}
-        <div class="queue-actions">
-          <form method="post" action="{% url 'work-item-action' item.pk %}">{% csrf_token %}
-            <input type="hidden" name="view" value="{{ queue_view }}">
-            <input type="hidden" name="page" value="{{ page_obj.number }}">
-            {% if item.status == 'queued' %}<button name="action" value="claim">Take case</button>
-            {% else %}<button name="action" value="release">Return to queue</button>{% endif %}
-          </form>
-          {% if item.status == 'in_progress' %}<form class="fields" method="post" action="{% url 'work-item-action' item.pk %}">{% csrf_token %}
-            <input type="hidden" name="view" value="{{ queue_view }}">
-            <input type="hidden" name="page" value="{{ page_obj.number }}">
-            <p><label for="actual-{{ item.pk }}">Actual minutes</label><input id="actual-{{ item.pk }}" name="actual_minutes" type="number" min="1" max="100000" required></p>
-            <button name="action" value="complete">Complete</button>
-          </form>{% endif %}
-          <details><summary>Defer case</summary><form class="fields" method="post" action="{% url 'work-item-action' item.pk %}">{% csrf_token %}
-            <input type="hidden" name="view" value="{{ queue_view }}">
-            <input type="hidden" name="page" value="{{ page_obj.number }}">
-            <p><label for="reason-{{ item.pk }}">Deferral reason</label><input id="reason-{{ item.pk }}" name="reason" maxlength="240" required></p>
-            <button name="action" value="defer">Defer</button>
-          </form></details>
-        </div>
-      {% else %}—{% endif %}</td>
-    </tr>
-  {% empty %}<tr><td colspan="6">No cases match this view.</td></tr>{% endfor %}</tbody>
-</table></div>{% include 'pagination.html' %}</section>
-<section class="panel"><h2>Recent activity</h2><div class="table-wrap"><table>
-  <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Operator</th><th scope="col">Action</th><th scope="col">Case</th></tr></thead>
-  <tbody>{% for event, label, identifier in activity %}
-    <tr><td>{{ event.timestamp|date:'Y-m-d H:i' }}</td><td>{{ event.actor.get_username|default:'—' }}</td><td>{{ label }}</td><td>{{ identifier|default_if_none:'—' }}</td></tr>
-  {% endfor %}</tbody>
-</table></div></section>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Case</th>
+          <th scope="col">Due (UTC)</th>
+          <th scope="col">Planned effort</th>
+          <th scope="col">Finish (UTC)</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in page_obj %}
+          <tr>
+            <th scope="row">{{ item.case.external_id }}</th>
+            <td>{{ item.planned_due_at|date:'Y-m-d H:i' }}</td>
+            <td>{{ item.planned_minutes }} min</td>
+            <td>
+              {{ item.plan.completed_at|date:'Y-m-d H:i' }} planned
+              {% if item.completed_at %}
+                <span class="cell-sub">{{ item.completed_at|date:'Y-m-d H:i' }} logged</span>
+                {% if summary.completed > 1 %}
+                  <span class="cell-sub">Order {{ item.completion_order.0 }} planned / {{ item.completion_order.1 }} logged</span>
+                {% endif %}
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {% if item.status == 'completed' %}badge-ok{% elif item.status == 'deferred' %}badge-warn{% elif item.status == 'in_progress' %}badge-info{% endif %}">{{ item.get_status_display }}</span>
+              {% if item.assignee %}<span class="cell-sub">{{ item.assignee.get_username }}</span>{% endif %}
+              {% if item.actual_minutes %}<span class="cell-sub">{{ item.actual_minutes }} min logged</span>{% endif %}
+              {% if item.defer_reason %}<span class="cell-sub">{{ item.defer_reason }}</span>{% endif %}
+            </td>
+            <td>
+              {% if item.status == 'queued' or item.status == 'in_progress' and item.assignee_id == user.id %}
+                <div class="queue-actions">
+                  <form method="post" action="{% url 'work-item-action' item.pk %}">{% csrf_token %}
+                    <input type="hidden" name="view" value="{{ queue_view }}">
+                    <input type="hidden" name="page" value="{{ page_obj.number }}">
+                    {% if item.status == 'queued' %}<button name="action" value="claim">Take case</button>
+                    {% else %}<button class="ghost" name="action" value="release">Return to queue</button>{% endif %}
+                  </form>
+                  {% if item.status == 'in_progress' %}
+                    <form class="fields" method="post" action="{% url 'work-item-action' item.pk %}">{% csrf_token %}
+                      <input type="hidden" name="view" value="{{ queue_view }}">
+                      <input type="hidden" name="page" value="{{ page_obj.number }}">
+                      <p><label for="actual-{{ item.pk }}">Actual minutes</label><input id="actual-{{ item.pk }}" name="actual_minutes" type="number" min="1" max="100000" required></p>
+                      <button name="action" value="complete">Complete</button>
+                    </form>
+                  {% endif %}
+                  <details><summary>Defer case</summary>
+                    <form class="fields" method="post" action="{% url 'work-item-action' item.pk %}">{% csrf_token %}
+                      <input type="hidden" name="view" value="{{ queue_view }}">
+                      <input type="hidden" name="page" value="{{ page_obj.number }}">
+                      <p><label for="reason-{{ item.pk }}">Deferral reason</label><input id="reason-{{ item.pk }}" name="reason" maxlength="240" required></p>
+                      <button class="ghost" name="action" value="defer">Defer</button>
+                    </form>
+                  </details>
+                </div>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="empty-state">No cases match this view.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include 'pagination.html' %}
+</section>
+<section class="panel">
+  <h2>Recent activity</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Operator</th><th scope="col">Action</th><th scope="col">Case</th></tr></thead>
+      <tbody>
+        {% for event, label, identifier in activity %}
+          <tr><td>{{ event.timestamp|date:'Y-m-d H:i' }}</td><td>{{ event.actor.get_username|default:'—' }}</td><td>{{ label }}</td><td>{{ identifier|default_if_none:'—' }}</td></tr>
+        {% empty %}
+          <tr><td colspan="4" class="empty-state">No queue activity recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

@@ -1,17 +1,47 @@
 {% extends 'base.html' %}
-{% block title %}Comparison · DecisionOps{% endblock %}
+{% block title %}Comparison — DecisionOps{% endblock %}
 {% block content %}
-<div class="heading"><h1>Policy comparison</h1><a href="{% url 'simulations' %}">All simulations</a></div>
-<p>{{ comparison.as_of|date:'Y-m-d H:i' }} UTC · {{ comparison.daily_capacity }} minutes per day · {{ comparison.days }} days</p>
+<div class="heading">
+  <h1>Policy comparison</h1>
+  <a class="button button-ghost" href="{% url 'simulations' %}">All simulations</a>
+</div>
+<ul class="meta-bar" aria-label="Simulation parameters">
+  <li><span class="meta-label">Reference</span> {{ comparison.as_of|date:'Y-m-d H:i' }} UTC</li>
+  <li><span class="meta-label">Daily capacity</span> {{ comparison.daily_capacity }} minutes per day</li>
+  <li><span class="meta-label">Horizon</span> {{ comparison.days }} days</li>
+</ul>
 <section class="panel">
-  <div class="heading"><h2>Outcomes</h2><a href="{% url 'day-planning' comparison.pk %}">Explore first-day capacity</a></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Metric</th>{% for execution in runs %}<th>{% if execution.policy.name == 'fifo' %}FIFO{% else %}Weighted{% endif %} v{{ execution.policy.version }}</th>{% endfor %}</tr></thead>
-    <tbody>{% for row in metrics %}<tr>{% for value in row %}{% if forloop.first %}<th scope="row">{{ value }}</th>{% else %}<td>{{ value|default_if_none:'—' }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
-  </table></div>
+  <div class="heading">
+    <h2>Outcomes</h2>
+    <a class="button button-ghost" href="{% url 'day-planning' comparison.pk %}">Explore first-day capacity</a>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Metric</th>
+          {% for execution in runs %}
+            <th scope="col">{% if execution.policy.name == 'fifo' %}FIFO{% else %}Weighted{% endif %} v{{ execution.policy.version }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in metrics %}
+          <tr>
+            {% for value in row %}
+              {% if forloop.first %}<th scope="row">{{ value }}</th>{% else %}<td>{{ value|default_if_none:'—' }}</td>{% endif %}
+            {% endfor %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 <section class="panel">
-  <div class="heading"><h2>Ranked backlog</h2><a class="button" href="{% url 'export' comparison.pk %}?policy={{ run.policy.name }}">Download work queue</a></div>
+  <div class="heading">
+    <h2>Ranked backlog</h2>
+    <a class="button" href="{% url 'export' comparison.pk %}?policy={{ run.policy.name }}">Download work queue</a>
+  </div>
   <nav class="policies" aria-label="Ranking policy">
     <a href="?policy=fifo" {% if run.policy.name == 'fifo' %}aria-current="page"{% endif %}>FIFO</a>
     <a href="?policy=weighted" {% if run.policy.name == 'weighted' %}aria-current="page"{% endif %}>Weighted</a>
@@ -22,14 +52,57 @@
     <p><label for="publish-day">Simulation day</label><input id="publish-day" name="day" type="number" min="1" max="{{ comparison.days }}" value="1" required></p>
     <button>Publish {{ run.policy.name|upper }} day</button>
   </form>
-  {% if published_queues %}<p>Published days {% for queue in published_queues %}<a href="{% url 'work-queue' queue.pk %}">{{ queue.day }} ({{ queue.policy.name }})</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Rank</th><th>Case</th><th>Effort (min)</th><th>Allocation</th><th>Priority explanation</th></tr></thead>
-    <tbody>{% for item in items %}
-      <tr><td>{{ item.rank }}</td><th scope="row">{{ item.external_id }}</th><td>{{ item.estimated_effort_minutes }}</td><td>{% if item.day %}Day {{ item.day }}{% elif item.estimated_effort_minutes > comparison.daily_capacity %}Ineligible{% else %}Pending{% endif %}</td>
-      <td>{% if item.contributions %}<details><summary>Score {{ item.score|floatformat:3 }}</summary><dl>{% for name, value in item.contributions.items %}<dt>{{ name }}</dt><dd>{{ value|floatformat:3 }}</dd>{% endfor %}</dl></details>{% else %}Created {{ item.created_at }} · {{ item.external_id }} tie-break{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="5">No open cases existed at the reference time.</td></tr>{% endfor %}</tbody>
-  </table></div>
+  {% if published_queues %}
+    <ul class="meta-bar" aria-label="Published queues">
+      <li><span class="meta-label">Published days</span></li>
+      {% for queue in published_queues %}
+        <li><a href="{% url 'work-queue' queue.pk %}">Day {{ queue.day }} ({{ queue.policy.name }})</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Rank</th>
+          <th scope="col">Case</th>
+          <th scope="col">Effort (min)</th>
+          <th scope="col">Allocation</th>
+          <th scope="col">Priority explanation</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+          <tr>
+            <td>{{ item.rank }}</td>
+            <th scope="row">{{ item.external_id }}</th>
+            <td>{{ item.estimated_effort_minutes }}</td>
+            <td>
+              {% if item.day %}
+                <span class="badge badge-ok">Day {{ item.day }}</span>
+              {% elif item.estimated_effort_minutes > comparison.daily_capacity %}
+                <span class="badge badge-danger">Ineligible</span>
+              {% else %}
+                <span class="badge badge-warn">Pending</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if item.contributions %}
+                <details>
+                  <summary>Score {{ item.score|floatformat:3 }}</summary>
+                  <dl>{% for name, value in item.contributions.items %}<dt>{{ name }}</dt><dd>{{ value|floatformat:3 }}</dd>{% endfor %}</dl>
+                </details>
+              {% else %}
+                Created {{ item.created_at }} <span class="cell-sub">Tie-break {{ item.external_id }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5" class="empty-state">No open cases existed at the reference time.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% include 'pagination.html' %}
 </section>
 {% endblock %}

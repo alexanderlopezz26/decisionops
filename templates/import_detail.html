@@ -1,16 +1,29 @@
 {% extends 'base.html' %}
-{% block title %}Import detail · DecisionOps{% endblock %}
+{% block title %}Import detail — DecisionOps{% endblock %}
 {% block content %}
-<div class="heading"><h1>{{ batch.source_name }}</h1><a href="{% url 'imports' %}">All imports</a></div>
-<p>{{ batch.valid_count }} accepted · {{ batch.rejected_count }} rejected</p>
+<div class="heading">
+  <h1>{{ batch.source_name }}</h1>
+  <a class="button button-ghost" href="{% url 'imports' %}">All imports</a>
+</div>
+<ul class="meta-bar" aria-label="Import summary">
+  <li><span class="badge badge-ok">{{ batch.valid_count }} accepted</span></li>
+  <li><span class="badge {% if batch.rejected_count %}badge-warn{% endif %}">{{ batch.rejected_count }} rejected</span></li>
+  <li><span class="meta-label">Imported</span> {{ batch.imported_at|date:'Y-m-d H:i' }} UTC</li>
+</ul>
 <section class="panel">
   <h2>Rejected rows</h2>
-  <div class="table-wrap"><table>
-    <thead><tr><th>CSV line</th><th>Reason</th></tr></thead>
-    <tbody>{% for item in page_obj %}
-      <tr><th scope="row">{{ item.row_number }}</th><td><code>{{ item.error_code }}</code></td></tr>
-    {% empty %}<tr><td colspan="2">No rejected rows.</td></tr>{% endfor %}</tbody>
-  </table></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">CSV line</th><th scope="col">Reason</th></tr></thead>
+      <tbody>
+        {% for item in page_obj %}
+          <tr><th scope="row">{{ item.row_number }}</th><td><code>{{ item.error_code }}</code></td></tr>
+        {% empty %}
+          <tr><td colspan="2" class="empty-state">No rejected rows.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% include 'pagination.html' %}
 </section>
 {% endblock %}

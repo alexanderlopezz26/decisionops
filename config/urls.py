@@ -4,6 +4,10 @@ from django.urls import path
 from operations import views
 
 urlpatterns = [
+    path("healthz/", views.healthz, name="healthz"),
+    path("system/", views.system_status, name="system-status"),
+    path("remote-auth/", views.remote_auth, name="remote-auth"),
+    path("remote-auth/logout/", views.remote_auth_logout, name="remote-auth-logout"),
     path("login/", LoginView.as_view(), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", views.backlog, name="backlog"),

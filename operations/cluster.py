@@ -1,0 +1,444 @@
+"""DPAPI-protected PostgreSQL 18.7+ profiles, discovery, and real health checks."""
+from __future__ import annotations
+
+import ctypes
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+from ctypes import wintypes
+from pathlib import Path
+from uuid import uuid4
+
+from .runtime_paths import get_data_dir
+
+MAX_PROFILES = 8
+MINIMUM_POSTGRESQL = (18, 7)
+_HOSTNAME_RE = re.compile(
+    r"^(?=.{1,253}$)(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$"
+)
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def is_loopback_host(host: str) -> bool:
+    cleaned = (host or "").strip().lower()
+    if cleaned in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(cleaned.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def is_allowed_database_host(host: str) -> bool:
+    cleaned = (host or "").strip()
+    if not cleaned:
+        return False
+    if is_loopback_host(cleaned):
+        return True
+    try:
+        ipaddress.ip_address(cleaned.strip("[]"))
+        return True
+    except ValueError:
+        return bool(_HOSTNAME_RE.match(cleaned))
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
+
+
+def _windows_dpapi():
+    if os.name != "nt":
+        raise OSError("Windows DPAPI is only available on Windows.")
+    crypt = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    crypt.CryptProtectData.argtypes = [
+        ctypes.POINTER(_DataBlob), wintypes.LPCWSTR,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.POINTER(_DataBlob),
+    ]
+    crypt.CryptProtectData.restype = wintypes.BOOL
+    crypt.CryptUnprotectData.argtypes = [
+        ctypes.POINTER(_DataBlob), ctypes.c_void_p,
+        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+        wintypes.DWORD, ctypes.POINTER(_DataBlob),
+    ]
+    crypt.CryptUnprotectData.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    return crypt, kernel
+
+
+def _blob(data: bytes):
+    buffer = ctypes.create_string_buffer(data)
+    return _DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_byte))), buffer
+
+
+def _quarantine_unreadable(path: Path) -> Path | None:
+    """Preserve ciphertext that the current Windows user/machine cannot decrypt."""
+    if not path.is_file():
+        return None
+    backup = path.with_name(f"{path.name}.unreadable-{uuid4().hex}")
+    try:
+        path.replace(backup)
+    except OSError:
+        return None
+    return backup
+
+
+def protect_bytes(payload: bytes, description: str = "DecisionOps Local Secret") -> bytes:
+    if os.name != "nt":
+        return payload
+    crypt, kernel = _windows_dpapi()
+    source, source_buffer = _blob(payload)
+    protected = _DataBlob()
+    if not crypt.CryptProtectData(
+        ctypes.byref(source), description, None, None, None, 0x1, ctypes.byref(protected),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(protected.pbData, protected.cbData)
+    finally:
+        kernel.LocalFree(protected.pbData)
+        del source_buffer
+
+
+def unprotect_bytes(ciphertext: bytes) -> bytes:
+    if os.name != "nt":
+        return ciphertext
+    crypt, kernel = _windows_dpapi()
+    source, source_buffer = _blob(ciphertext)
+    plain = _DataBlob()
+    if not crypt.CryptUnprotectData(
+        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(plain),
+    ):
+        raise OSError(ctypes.get_last_error(), "Windows DPAPI could not decrypt the protected file.")
+    try:
+        return ctypes.string_at(plain.pbData, plain.cbData)
+    finally:
+        kernel.LocalFree(plain.pbData)
+        del source_buffer
+
+
+def write_protected_file(payload: bytes, path: Path, description: str) -> None:
+    protected = protect_bytes(payload, description=description)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(protected)
+    if os.name != "nt":
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def read_protected_file(path: Path) -> bytes | None:
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    try:
+        return unprotect_bytes(raw)
+    except OSError as exc:
+        backup = _quarantine_unreadable(path)
+        detail = f" Preserved original ciphertext as {backup.name}." if backup else ""
+        raise OSError(
+            f"Could not decrypt {path.name} with the current Windows account.{detail}"
+        ) from exc
+
+
+def default_profiles_path(data_dir: Path | None = None) -> Path:
+    root = data_dir if data_dir is not None else get_data_dir()
+    return root / "config" / "postgres-profiles.dpapi"
+
+
+def load_or_create_local_secret_key(data_dir: Path | None = None) -> str:
+    """Persist a unique local Django SECRET_KEY outside the repo and portable folder."""
+    root = data_dir if data_dir is not None else get_data_dir()
+    secret_path = root / "config" / "django-secret.dpapi"
+    try:
+        existing = read_protected_file(secret_path)
+        if existing:
+            key = existing.decode("utf-8").strip()
+            if len(key) >= 50:
+                return key
+    except OSError:
+        pass
+    new_key = secrets.token_urlsafe(48)
+    write_protected_file(new_key.encode("utf-8"), secret_path, "DecisionOps Django Secret Key")
+    return new_key
+
+
+def _normalize_profile(profile: dict) -> dict:
+    host = str(profile.get("host") or "127.0.0.1").strip()
+    port_raw = str(profile.get("port") or "5433").strip()
+    dbname = str(profile.get("dbname") or "decisionops_local").strip()
+    user = str(profile.get("user") or "decisionops_app").strip()
+    password = str(profile.get("password") or "")
+    sslmode = str(profile.get("sslmode") or ("prefer" if is_loopback_host(host) else "verify-full")).strip().lower()
+    sslrootcert = str(profile.get("sslrootcert") or "").strip()
+    name = str(profile.get("name") or f"{dbname} ({user}@{host}:{port_raw})").strip()[:80]
+
+    try:
+        port_num = int(port_raw)
+    except ValueError as exc:
+        raise ValueError("Port must be an integer between 1 and 65535.") from exc
+    if not 1 <= port_num <= 65535:
+        raise ValueError("Port must be an integer between 1 and 65535.")
+    if not host or not is_allowed_database_host(host):
+        raise ValueError("Host must be loopback, a valid IP address, or a valid hostname.")
+    if not dbname or not user:
+        raise ValueError("Database name and user are required.")
+    if sslmode not in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}:
+        raise ValueError("Unsupported PostgreSQL sslmode.")
+    if not is_loopback_host(host) and sslmode in {"disable", "allow"}:
+        raise ValueError("External PostgreSQL connections require TLS (prefer/require/verify-ca/verify-full).")
+
+    return {
+        "id": str(profile.get("id") or uuid4().hex),
+        "name": name,
+        "host": host,
+        "port": str(port_num),
+        "dbname": dbname,
+        "user": user,
+        "password": password,
+        "sslmode": sslmode,
+        "sslrootcert": sslrootcert,
+        "scope": "local" if is_loopback_host(host) else "external",
+    }
+
+
+def _decode_store(payload: bytes | None) -> dict:
+    if not payload:
+        return {"version": 1, "active_id": "", "profiles": []}
+    data = json.loads(payload.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("profiles"), list):
+        raise ValueError("Invalid PostgreSQL profiles file format.")
+    return {
+        "version": 1,
+        "active_id": str(data.get("active_id") or ""),
+        "profiles": [item for item in data["profiles"] if isinstance(item, dict) and item.get("id")],
+    }
+
+
+def _save_store(store: dict, path: Path) -> None:
+    payload = json.dumps(store, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    write_protected_file(payload, path, "DecisionOps PostgreSQL Profiles")
+
+
+def list_profiles(path: Path | None = None) -> tuple[str, list[dict]]:
+    """Return (active_id, sanitized_profiles) with passwords stripped."""
+    target = path if path is not None else default_profiles_path()
+    store = _decode_store(read_protected_file(target))
+    sanitized = [{k: v for k, v in item.items() if k != "password"} for item in store["profiles"]]
+    return store["active_id"], sanitized
+
+
+def save_profile(profile: dict, *, set_active: bool = True, path: Path | None = None) -> dict:
+    """Create or update a PostgreSQL profile and encrypt it with Windows DPAPI."""
+    target = path if path is not None else default_profiles_path()
+    normalized = _normalize_profile(profile)
+    store = _decode_store(read_protected_file(target))
+    existing = [item for item in store["profiles"] if item.get("id") != normalized["id"]]
+    previous = next((item for item in store["profiles"] if item.get("id") == normalized["id"]), None)
+    if previous and not normalized["password"] and previous.get("password"):
+        normalized["password"] = previous["password"]
+    profiles = [normalized, *existing][:MAX_PROFILES]
+    active_id = normalized["id"] if set_active or not store["active_id"] else store["active_id"]
+    if active_id not in {item["id"] for item in profiles}:
+        active_id = profiles[0]["id"]
+    store["profiles"] = profiles
+    store["active_id"] = active_id
+    _save_store(store, target)
+    return {k: v for k, v in normalized.items() if k != "password"}
+
+
+def get_active_profile(path: Path | None = None) -> dict | None:
+    target = path if path is not None else default_profiles_path()
+    store = _decode_store(read_protected_file(target))
+    if not store["profiles"]:
+        return None
+    for item in store["profiles"]:
+        if item.get("id") == store["active_id"]:
+            return dict(item)
+    return dict(store["profiles"][0])
+
+
+def set_active_profile(profile_id: str, path: Path | None = None) -> bool:
+    target = path if path is not None else default_profiles_path()
+    store = _decode_store(read_protected_file(target))
+    if not any(item.get("id") == profile_id for item in store["profiles"]):
+        return False
+    store["active_id"] = profile_id
+    _save_store(store, target)
+    return True
+
+
+def delete_profile(profile_id: str, path: Path | None = None) -> bool:
+    target = path if path is not None else default_profiles_path()
+    store = _decode_store(read_protected_file(target))
+    remaining = [item for item in store["profiles"] if item.get("id") != profile_id]
+    if len(remaining) == len(store["profiles"]):
+        return False
+    store["profiles"] = remaining
+    if store["active_id"] == profile_id:
+        store["active_id"] = remaining[0]["id"] if remaining else ""
+    _save_store(store, target)
+    return True
+
+
+def _parse_pg_version(text: str) -> tuple[int, int] | None:
+    match = re.search(r"(\d+)\.(\d+)", text or "")
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def is_supported_pg_version(version: tuple[int, int] | None) -> bool:
+    if not version:
+        return False
+    major, patch = version
+    return major == MINIMUM_POSTGRESQL[0] and patch >= MINIMUM_POSTGRESQL[1]
+
+
+def detect_local_postgres(data_dir: Path | None = None) -> dict:
+    """Detect local PostgreSQL installations and identify 18.7+ compatible binaries."""
+    root = data_dir if data_dir is not None else get_data_dir()
+    local_app = Path(os.environ.get("LOCALAPPDATA") or root.parent)
+    candidate_bins: list[Path] = [
+        root / "pg187" / "pgsql" / "bin",
+        local_app / "DecisionOps" / "pg187" / "pgsql" / "bin",
+        Path(r"C:\Program Files\PostgreSQL\18\bin"),
+        Path(r"C:\Program Files\PostgreSQL\19\bin"),
+    ]
+    which_pg = shutil.which("postgres")
+    if which_pg:
+        candidate_bins.append(Path(which_pg).resolve().parent)
+
+    seen: set[str] = set()
+    installations: list[dict] = []
+    compatible_bin = ""
+
+    for bin_dir in candidate_bins:
+        resolved = str(bin_dir).lower()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        exe = bin_dir / ("postgres.exe" if os.name == "nt" else "postgres")
+        if not exe.is_file():
+            continue
+        version_str = ""
+        parsed = None
+        try:
+            proc = subprocess.run(
+                [str(exe), "--version"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            version_str = (proc.stdout or proc.stderr or "").strip()
+            parsed = _parse_pg_version(version_str)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        compatible = is_supported_pg_version(parsed)
+        if compatible and not compatible_bin:
+            compatible_bin = str(bin_dir)
+        installations.append({
+            "bin_dir": str(bin_dir),
+            "version_text": version_str,
+            "major": parsed[0] if parsed else None,
+            "patch": parsed[1] if parsed else None,
+            "compatible_18_7": compatible,
+        })
+
+    return {
+        "compatible_found": bool(compatible_bin),
+        "compatible_bin_dir": compatible_bin,
+        "minimum_required": f"{MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}",
+        "installations": installations,
+    }
+
+
+def ensure_local_pg187_running(host: str, port: str | int, data_dir: Path | None = None) -> bool:
+    """If targeting local isolated PG 18.7 and it is stopped, start it via pg_ctl."""
+    if not is_loopback_host(host):
+        return False
+    import socket
+
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=1.0):
+            return True
+    except OSError:
+        pass
+
+    root = data_dir if data_dir is not None else get_data_dir()
+    local_app = Path(os.environ.get("LOCALAPPDATA") or root.parent)
+    for pg_root in (root / "pg187", local_app / "DecisionOps" / "pg187"):
+        pg_ctl = pg_root / "pgsql" / "bin" / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl")
+        pg_data = pg_root / "data"
+        if pg_ctl.is_file() and (pg_data / "PG_VERSION").is_file():
+            log_path = pg_root / "pg187.log"
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            try:
+                proc = subprocess.run(
+                    [str(pg_ctl), "-D", str(pg_data), "-l", str(log_path), "-w", "start"],
+                    capture_output=True, text=True, timeout=20, check=False,
+                    creationflags=creationflags,
+                )
+                return proc.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                return False
+    return False
+
+
+def test_connection(profile: dict) -> dict:
+    """Execute a real PostgreSQL query (SELECT version(), current_database(), current_user)."""
+    try:
+        normalized = _normalize_profile(profile)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    import psycopg
+
+    kwargs = {
+        "host": normalized["host"],
+        "port": int(normalized["port"]),
+        "dbname": normalized["dbname"],
+        "user": normalized["user"],
+        "password": normalized["password"],
+        "connect_timeout": 5,
+        "sslmode": normalized["sslmode"],
+    }
+    if normalized.get("sslrootcert"):
+        kwargs["sslrootcert"] = normalized["sslrootcert"]
+
+    try:
+        with psycopg.connect(**kwargs) as conn:
+            server_version_num = conn.info.server_version
+            major = server_version_num // 10000
+            patch = server_version_num % 100
+            with conn.cursor() as cur:
+                cur.execute("SELECT version(), current_database(), current_user")
+                version_full, current_db, current_usr = cur.fetchone()
+    except Exception as exc:
+        return {"ok": False, "error": f"Connection failed ({type(exc).__name__}): {exc}"}
+
+    compatible = is_supported_pg_version((major, patch))
+    result = {
+        "ok": compatible,
+        "connected": True,
+        "compatible_18_7": compatible,
+        "server_major": major,
+        "server_patch": patch,
+        "server_version": f"{major}.{patch}",
+        "version_full": version_full,
+        "database": current_db,
+        "user": current_usr,
+        "host": normalized["host"],
+        "port": normalized["port"],
+        "scope": normalized["scope"],
+    }
+    if not compatible:
+        result["error"] = (
+            f"Connected to PostgreSQL {major}.{patch}. "
+            f"DecisionOps requires PostgreSQL {MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]} or newer 18.x."
+        )
+    return result

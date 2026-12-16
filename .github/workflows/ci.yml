@@ -1,0 +1,149 @@
+name: DecisionOps CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: decisionops-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-pg18:
+    name: "Verify Django and PostgreSQL 18.7"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: decisionops
+          POSTGRES_USER: decisionops
+          POSTGRES_PASSWORD: decisionops-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U decisionops -d decisionops"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGDATABASE: decisionops
+      PGUSER: decisionops
+      PGPASSWORD: decisionops-ci-only
+      DJANGO_SECRET_KEY: ci-only-not-a-production-secret-key-0123456789abcdef
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.15
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.15.2"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install pinned dependencies
+        run: >-
+          python -m pip install --only-binary=:all: -r requirements.txt
+
+      - name: Check dependency consistency
+        run: python -m pip check
+
+      - name: Compile Python sources
+        run: python -m compileall -q config operations tests decisionops_server.py
+
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($path in @("scripts/verify.ps1", "scripts/build_portable_windows.ps1")) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Join-Path $PWD $path), [ref]$tokens, [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              foreach ($err in $parseErrors) { Write-Error ($path + ': ' + $err.Message) }
+              exit 1
+            }
+          }
+
+      - name: Verify PostgreSQL 18.7+ version, Django checks, and migrations
+        run: |
+          python manage.py check_local_database
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+          python manage.py migrate --noinput
+          python manage.py migrate --check
+
+      - name: Run full PostgreSQL test suite (including concurrency tests) and coverage
+        run: >-
+          python -m pytest -p pytest_django.plugin -p pytest_cov.plugin
+          --cov=operations --cov-fail-under=80
+
+      - name: Smoke-test deterministic policy benchmark
+        run: |
+          python manage.py evaluate_policies | head -n 5
+
+  windows-portable:
+    name: Windows Portable ZIP / x64
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.15 for wheel download
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.15.2"
+
+      - name: Build Windows portable ZIP
+        shell: pwsh
+        run: .\scripts\build_portable_windows.ps1 -OutputDirectory dist
+
+      - name: Validate extracted portable ZIP, 40-cycle tray menu, and launcher self-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Resolve-Path "dist\DecisionOps-Portable-Windows-x64.zip"
+          $shaFile = Resolve-Path "dist\DecisionOps-Portable-Windows-x64.zip.sha256"
+          $expected = ((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw "SHA-256 mismatch: $expected != $actual" }
+
+          $extractDir = Join-Path $env:RUNNER_TEMP "DecisionOps Portable Smoke Test"
+          $dataDir = Join-Path $env:RUNNER_TEMP "DecisionOps Portable Data"
+          Expand-Archive -LiteralPath $zip -DestinationPath $extractDir -Force
+          $exe = Join-Path $extractDir "DecisionOps-Portable\DecisionOps.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "DecisionOps.exe missing in extracted ZIP." }
+
+          $menuProc = [System.Diagnostics.Process]::Start($exe, "--test-menu")
+          $menuProc.WaitForExit()
+          if ($menuProc.ExitCode -ne 0) { throw "Tray menu stress test failed with exit code $($menuProc.ExitCode)." }
+
+          $selfProc = [System.Diagnostics.Process]::Start($exe, "--self-test --data-dir `"$dataDir`"")
+          $selfProc.WaitForExit()
+          if ($selfProc.ExitCode -ne 0) { throw "Portable launcher --self-test failed with exit code $($selfProc.ExitCode)." }
+
+      - name: Upload portable Windows artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: DecisionOps-Portable-Windows-x64
+          path: |
+            dist/DecisionOps-Portable-Windows-x64.zip
+            dist/DecisionOps-Portable-Windows-x64.zip.sha256
+          if-no-files-found: error

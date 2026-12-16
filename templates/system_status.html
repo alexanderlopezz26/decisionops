@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}System & Database — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>System diagnostics</h1>
+  <a class="button button-ghost" href="{% url 'backlog' %}">Back to backlog</a>
+</div>
+<p class="lead">Read-only operational status for PostgreSQL {{ minimum_pg }}+ connectivity, workspace totals, and opt-in Cloudflare remote access. Database credentials are never shown in the browser.</p>
+
+<section class="panel">
+  <div class="heading">
+    <h2>Database status</h2>
+    {% if db.connected and db.compatible_18_7 %}
+      <span class="badge badge-ok">Connected &amp; compatible</span>
+    {% elif db.connected %}
+      <span class="badge badge-warn">Connected ({{ db.version }})</span>
+    {% else %}
+      <span class="badge badge-danger">Unavailable</span>
+    {% endif %}
+  </div>
+  {% if db.error %}<div class="notice notice-danger"><p>{{ db.error }}</p></div>{% endif %}
+  <div class="table-wrap">
+    <table>
+      <tbody>
+        <tr><th scope="row">Engine</th><td>{{ db.vendor }}</td></tr>
+        <tr><th scope="row">Server version</th><td>{{ db.version }}{% if db.version_full %}<span class="cell-sub">{{ db.version_full }}</span>{% endif %}</td></tr>
+        <tr><th scope="row">Endpoint</th><td><code>{{ db.host }}:{{ db.port }}</code></td></tr>
+        <tr><th scope="row">Database</th><td><code>{{ db.database }}</code></td></tr>
+        <tr><th scope="row">Application role</th><td><code>{{ db.user }}</code></td></tr>
+        <tr><th scope="row">Minimum required</th><td>PostgreSQL {{ minimum_pg }}+</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Workspace totals</h2>
+  <ul class="kpi-grid">
+    <li><strong>{{ counts.cases }}</strong> total cases</li>
+    <li><strong>{{ counts.open_cases }}</strong> open cases</li>
+    <li><strong>{{ counts.imports }}</strong> import batches</li>
+    <li><strong>{{ counts.simulations }}</strong> simulations</li>
+    <li><strong>{{ counts.queues }}</strong> published queues</li>
+  </ul>
+</section>
+
+<section class="panel">
+  <div class="heading">
+    <h2>Remote access (Cloudflare Tunnel)</h2>
+    {% if remote.enabled %}
+      <span class="badge badge-ok">Active</span>
+    {% else %}
+      <span class="badge">Disabled (loopback only)</span>
+    {% endif %}
+  </div>
+  {% if remote.enabled %}
+    <p>Active HTTPS remote hostname: <code>https://{{ remote.host }}</code>. Protected by DecisionOps 256-bit remote credential and operator login.</p>
+  {% else %}
+    <p class="lead">Remote access is opt-in and managed from the DecisionOps Windows tray launcher. Only the local HTTP application port is ever exposed — PostgreSQL remains strictly internal.</p>
+  {% endif %}
+</section>
+{% endblock %}

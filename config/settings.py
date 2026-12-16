@@ -7,6 +7,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or get_random_secret_key()
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+CSRF_TRUSTED_ORIGINS: list[str] = []
+DECISIONOPS_REMOTE_HOST = (os.environ.get("DECISIONOPS_REMOTE_HOST") or "").strip().lower()
+if DECISIONOPS_REMOTE_HOST:
+    ALLOWED_HOSTS.append(DECISIONOPS_REMOTE_HOST)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{DECISIONOPS_REMOTE_HOST}")
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 ROOT_URLCONF = "config.urls"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
@@ -25,6 +31,8 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "operations.middleware.RuntimeSecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "operations.middleware.ImportSizeMiddleware",
@@ -41,8 +49,15 @@ TEMPLATES = [{
                                        "django.contrib.messages.context_processors.messages"]},
 }]
 STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 3 * 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FILES = 1
+
+_DB_OPTIONS: dict[str, object] = {"connect_timeout": 5}
+if os.environ.get("PGSSLMODE"):
+    _DB_OPTIONS["sslmode"] = os.environ["PGSSLMODE"]
+if os.environ.get("PGSSLROOTCERT"):
+    _DB_OPTIONS["sslrootcert"] = os.environ["PGSSLROOTCERT"]
 
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.postgresql",
@@ -51,5 +66,5 @@ DATABASES = {"default": {
     "PASSWORD": os.environ.get("PGPASSWORD", ""),
     "HOST": os.environ.get("PGHOST", "127.0.0.1"),
     "PORT": os.environ.get("PGPORT", "5432"),
-    "OPTIONS": {"connect_timeout": 5},
+    "OPTIONS": _DB_OPTIONS,
 }}

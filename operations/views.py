@@ -5,17 +5,29 @@ from functools import wraps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import DatabaseError, connection
 from django.db.models import Count, F, Q, Sum
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
+from .cluster import MINIMUM_POSTGRESQL, is_supported_pg_version
 from .day_planning import OPTIMIZED, day_plans, snapshot_cases
 from .forms import BacklogForm, DayCapacityForm, ImportForm, PublishQueueForm, ReplanForm, SimulationForm, WorkItemForm
 from .ingestion import ImportError, import_csv
+from .middleware import (
+    REMOTE_COOKIE_NAME,
+    REMOTE_SESSION_MAX_AGE,
+    get_active_remote_credential_record,
+    get_runtime_remote_state,
+    is_remote_request,
+    issue_remote_session_cookie_value,
+)
 from .models import AuditEvent, Case, ImportBatch, SimulationComparison, WorkItem, WorkQueue
+from .remote_access import verify_remote_credential
 from .replanning import preview_replan, queue_window
 from .simulation import compare_backlog
 from .work_queue import ACTIVE, QueueConflict, publish_day, publish_optimized, update_item
@@ -459,3 +471,131 @@ def api_results(request, pk):
 def api_export(request, pk):
     comparison = _get_comparison(pk)
     return _export(comparison, _get_run(comparison, request.GET.get("policy", "weighted")))
+
+
+@require_GET
+def healthz(request):
+    """Real database health probe (loopback returns detailed diagnostics, remote returns minimal status)."""
+    remote = is_remote_request(request)
+    try:
+        with connection.cursor() as cur:
+            if connection.vendor == "postgresql":
+                major, patch = connection.get_database_version()
+                cur.execute("SELECT current_database(), current_user")
+                db_name, db_user = cur.fetchone()
+                compatible = is_supported_pg_version((major, patch))
+                if not compatible:
+                    payload = {"status": "error"} if remote else {
+                        "status": "incompatible_postgresql",
+                        "vendor": "postgresql",
+                        "version": f"{major}.{patch}",
+                        "minimum_required": f"{MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}",
+                    }
+                    return JsonResponse(payload, status=503)
+                if remote:
+                    return JsonResponse({"status": "ok"})
+                return JsonResponse({
+                    "status": "ok",
+                    "vendor": "postgresql",
+                    "version": f"{major}.{patch}",
+                    "database": db_name,
+                    "user": db_user,
+                    "host": connection.settings_dict.get("HOST", ""),
+                    "port": str(connection.settings_dict.get("PORT", "")),
+                    "remote": get_runtime_remote_state(),
+                })
+            cur.execute("SELECT 1")
+            cur.fetchone()
+            if remote:
+                return JsonResponse({"status": "ok"})
+            return JsonResponse({"status": "ok", "vendor": connection.vendor, "remote": get_runtime_remote_state()})
+    except DatabaseError:
+        payload = {"status": "unavailable"} if remote else {
+            "status": "unavailable",
+            "error": "Database connection failed.",
+        }
+        return JsonResponse(payload, status=503)
+
+
+@login_required
+@require_GET
+def system_status(request):
+    """Read-only system and PostgreSQL 18.7+ diagnostics page (never exposes credentials)."""
+    db_info = {
+        "vendor": connection.vendor,
+        "host": connection.settings_dict.get("HOST", ""),
+        "port": str(connection.settings_dict.get("PORT", "")),
+        "database": connection.settings_dict.get("NAME", ""),
+        "user": connection.settings_dict.get("USER", ""),
+        "connected": False,
+        "compatible_18_7": False,
+        "version": "Unavailable",
+        "version_full": "",
+        "error": "",
+    }
+    try:
+        with connection.cursor() as cur:
+            if connection.vendor == "postgresql":
+                major, patch = connection.get_database_version()
+                cur.execute("SELECT version(), current_database(), current_user")
+                version_full, current_db, current_usr = cur.fetchone()
+                db_info.update({
+                    "connected": True,
+                    "compatible_18_7": is_supported_pg_version((major, patch)),
+                    "version": f"PostgreSQL {major}.{patch}",
+                    "version_full": version_full,
+                    "database": current_db,
+                    "user": current_usr,
+                })
+            else:
+                cur.execute("SELECT 1")
+                db_info.update({"connected": True, "version": connection.vendor})
+    except DatabaseError:
+        db_info["error"] = "Unable to query PostgreSQL right now."
+
+    counts = {
+        "cases": Case.objects.count() if db_info["connected"] else 0,
+        "open_cases": Case.objects.filter(status=Case.Status.OPEN).count() if db_info["connected"] else 0,
+        "imports": ImportBatch.objects.count() if db_info["connected"] else 0,
+        "simulations": SimulationComparison.objects.count() if db_info["connected"] else 0,
+        "queues": WorkQueue.objects.count() if db_info["connected"] else 0,
+    }
+    return render(request, "system_status.html", {
+        "db": db_info,
+        "counts": counts,
+        "remote": get_runtime_remote_state(),
+        "minimum_pg": f"{MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}",
+    })
+
+
+@require_http_methods(["GET", "POST"])
+def remote_auth(request):
+    """Verify DecisionOps 256-bit remote access credential before exposing operator login over Cloudflare."""
+    next_url = request.POST.get("next") or request.GET.get("next") or "/"
+    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        next_url = "/"
+    error = ""
+    if request.method == "POST":
+        candidate = (request.POST.get("credential") or "").strip()
+        record = get_active_remote_credential_record()
+        if verify_remote_credential(candidate, record):
+            response = HttpResponseRedirect(next_url)
+            response.set_cookie(
+                REMOTE_COOKIE_NAME,
+                issue_remote_session_cookie_value(str(record["hash_hex"])),
+                max_age=REMOTE_SESSION_MAX_AGE,
+                httponly=True,
+                secure=request.is_secure(),
+                samesite="Strict",
+            )
+            return response
+        error = "Invalid remote access credential."
+    return render(request, "remote_auth.html", {"next": next_url, "error": error})
+
+
+@require_POST
+def remote_auth_logout(request):
+    """Clear the remote access session cookie."""
+    response = HttpResponseRedirect(reverse("remote-auth"))
+    response.delete_cookie(REMOTE_COOKIE_NAME)
+    return response

@@ -1,16 +1,43 @@
 {% extends 'base.html' %}
-{% block title %}Imports · DecisionOps{% endblock %}
+{% block title %}Imports — DecisionOps{% endblock %}
 {% block content %}
-<h1>Imports</h1>
+<div class="heading">
+  <h1>Imports</h1>
+</div>
+<p class="lead">Upload UTF-8 CSV case batches up to 2 MiB and 10,000 rows. Duplicate files reuse the existing batch safely.</p>
 <form class="panel fields" method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button>Upload CSV</button></form>
 <section class="panel">
   <h2>Import history</h2>
-  <div class="table-wrap"><table>
-    <thead><tr><th>File</th><th>Imported (UTC)</th><th>Accepted</th><th>Rejected</th></tr></thead>
-    <tbody>{% for batch in page_obj %}
-      <tr><th scope="row"><a href="{% url 'import-detail' batch.pk %}">{{ batch.source_name }}</a></th><td>{{ batch.imported_at|date:'Y-m-d H:i' }}</td><td>{{ batch.valid_count }}</td><td>{{ batch.rejected_count }}</td></tr>
-    {% empty %}<tr><td colspan="4">No imports yet.</td></tr>{% endfor %}</tbody>
-  </table></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">File</th>
+          <th scope="col">Imported (UTC)</th>
+          <th scope="col">Accepted</th>
+          <th scope="col">Rejected</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for batch in page_obj %}
+          <tr>
+            <th scope="row"><a href="{% url 'import-detail' batch.pk %}">{{ batch.source_name }}</a></th>
+            <td>{{ batch.imported_at|date:'Y-m-d H:i' }}</td>
+            <td><span class="badge badge-ok">{{ batch.valid_count }}</span></td>
+            <td>
+              {% if batch.rejected_count %}
+                <span class="badge badge-warn">{{ batch.rejected_count }}</span>
+              {% else %}
+                <span class="badge">0</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="empty-state">No imports yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% include 'pagination.html' %}
 </section>
 {% endblock %}

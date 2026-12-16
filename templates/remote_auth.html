@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Remote access verification — DecisionOps{% endblock %}
+{% block content %}
+<section class="panel sign-in">
+  <h1>Remote access verification</h1>
+  <p class="lead">Enter the 256-bit DecisionOps remote access credential generated in the desktop launcher before signing in with your operator account.</p>
+  {% if error %}<div class="notice notice-danger" role="alert"><p>{{ error }}</p></div>{% endif %}
+  <form method="post" action="{% url 'remote-auth' %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <p>
+      <label for="remote-credential">Remote access credential</label>
+      <input id="remote-credential" name="credential" type="password" autocomplete="off" required autofocus>
+    </p>
+    <button type="submit">Verify credential</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Database unavailable — DecisionOps{% endblock %}
+{% block content %}
+<section class="panel sign-in">
+  <h1>PostgreSQL unavailable</h1>
+  <div class="notice notice-danger" role="alert">
+    <p>DecisionOps could not reach its configured PostgreSQL 18.7+ database.</p>
+  </div>
+  <p class="lead">Open the DecisionOps Windows tray menu and select <strong>PostgreSQL 18.7+ Profiles</strong> or <strong>System Diagnostics</strong> to verify the database service and connection profile.</p>
+  <a class="button" href="/">Retry connection</a>
+</section>
+{% endblock %}

@@ -1,0 +1,1583 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+
+namespace DecisionOps.Launcher
+{
+    internal static class NativeTheme
+    {
+        private const int DWMWA_USE_IMMUTABLE_DARK_MODE = 20;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool DestroyIcon(IntPtr hIcon);
+
+        public static bool IsWindowsDarkMode()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key != null)
+                    {
+                        object val = key.GetValue("AppsUseLightTheme");
+                        if (val is int)
+                        {
+                            return ((int)val) == 0;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void ApplyWindowChrome(IntPtr handle, bool dark, bool roundCorners)
+        {
+            if (handle == IntPtr.Zero) { return; }
+            try
+            {
+                int useDark = dark ? 1 : 0;
+                DwmSetWindowAttribute(handle, DWMWA_USE_IMMUTABLE_DARK_MODE, ref useDark, sizeof(int));
+            }
+            catch { }
+
+            if (roundCorners)
+            {
+                try
+                {
+                    int pref = DWMWCP_ROUND;
+                    DwmSetWindowAttribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+                }
+                catch { }
+            }
+        }
+
+        public static Icon CreateBrandIcon()
+        {
+            using (var bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                using (var bg = new SolidBrush(Color.FromArgb(37, 78, 219)))
+                using (var path = CreateRounded(new Rectangle(2, 2, 28, 28), 7))
+                {
+                    g.FillPath(bg, path);
+                }
+                using (var white = new SolidBrush(Color.White))
+                using (var blue = new SolidBrush(Color.FromArgb(147, 197, 253)))
+                using (var amber = new SolidBrush(Color.FromArgb(251, 191, 36)))
+                {
+                    g.FillRectangle(white, 8, 9, 10, 3);
+                    g.FillRectangle(blue, 8, 15, 16, 3);
+                    g.FillRectangle(amber, 8, 21, 13, 3);
+                }
+                IntPtr hIcon = bmp.GetHicon();
+                try
+                {
+                    return (Icon)Icon.FromHandle(hIcon).Clone();
+                }
+                finally
+                {
+                    DestroyIcon(hIcon);
+                }
+            }
+        }
+
+        private static GraphicsPath CreateRounded(Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(r.Left, r.Top, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    internal static class Program
+    {
+        private const string SingleInstanceMutexName = "Local\\DecisionOps_Portable_Mutex_v1";
+        private const string ActivateEventName = "Local\\DecisionOps_Portable_Activate_v1";
+
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            bool selfTest = false;
+            bool testMenu = false;
+            string cliDataDir = "";
+            string screenshotDir = "";
+
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], "--self-test", StringComparison.OrdinalIgnoreCase))
+                {
+                    selfTest = true;
+                }
+                else if (string.Equals(args[i], "--test-menu", StringComparison.OrdinalIgnoreCase))
+                {
+                    testMenu = true;
+                }
+                else if (string.Equals(args[i], "--screenshot-menu", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    screenshotDir = args[++i];
+                }
+                else if (string.Equals(args[i], "--data-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    cliDataDir = args[++i];
+                }
+            }
+
+            if (testMenu)
+            {
+                return RunMenuStressTest(screenshotDir);
+            }
+
+            string portableRoot = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
+            string pythonExe = Path.Combine(portableRoot, "runtime", "python.exe");
+            string appDir = Path.Combine(portableRoot, "app");
+            string serverScript = Path.Combine(appDir, "decisionops_server.py");
+
+            if (selfTest)
+            {
+                return RunSelfTest(portableRoot, pythonExe, serverScript, cliDataDir);
+            }
+
+            if (!File.Exists(pythonExe) || !File.Exists(serverScript))
+            {
+                MessageBox.Show(
+                    "DecisionOps portable package is incomplete.\n\nMissing runtime\\python.exe or app\\decisionops_server.py.\nExtract the complete ZIP archive before launching.",
+                    "DecisionOps",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+                return 2;
+            }
+
+            bool createdNew;
+            using (var mutex = new Mutex(true, SingleInstanceMutexName, out createdNew))
+            {
+                if (!createdNew)
+                {
+                    try
+                    {
+                        using (EventWaitHandle activate = EventWaitHandle.OpenExisting(ActivateEventName))
+                        {
+                            activate.Set();
+                        }
+                    }
+                    catch { }
+                    return 0;
+                }
+
+                string dataDir = ResolveDataDir(portableRoot, cliDataDir);
+                Directory.CreateDirectory(dataDir);
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new DecisionOpsAppContext(portableRoot, pythonExe, serverScript, dataDir));
+                return 0;
+            }
+        }
+
+        private static string ResolveDataDir(string portableRoot, string cliDataDir)
+        {
+            if (!string.IsNullOrWhiteSpace(cliDataDir))
+            {
+                return Path.GetFullPath(cliDataDir);
+            }
+            string envDir = Environment.GetEnvironmentVariable("DECISIONOPS_DATA_DIR");
+            if (!string.IsNullOrWhiteSpace(envDir))
+            {
+                return Path.GetFullPath(envDir);
+            }
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrWhiteSpace(localAppData))
+            {
+                return Path.Combine(localAppData, "DecisionOps");
+            }
+            return Path.Combine(portableRoot, "data");
+        }
+
+        private static int RunMenuStressTest(string screenshotDir)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            int invoked = 0;
+            var entries = new List<ModernMenuEntry>
+            {
+                ModernMenuEntry.Action("Open DecisionOps", "\uE8A7", delegate { invoked++; }, true, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action("Application & PostgreSQL Status...", "\uE9D2", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action("PostgreSQL 18.7+ Profiles...", "\uE968", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action("Remote Access (Cloudflare)...", "\uE774", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action("System Diagnostics...", "\uE9D9", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action("Open Data Folder", "\uE8B7", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action("Open Logs", "\uE8A5", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action("Restart DecisionOps", "\uE72C", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action("Stop DecisionOps & Exit", "\uE7E8", delegate { invoked++; }, false, true)
+            };
+
+            using (var menu = new ModernTrayMenu(entries))
+            {
+                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                Point[] anchors = new[]
+                {
+                    new Point(wa.Right - 40, wa.Bottom - 5),
+                    new Point(wa.Left + 10, wa.Top + 10),
+                    new Point(wa.Left + 10, wa.Bottom - 5),
+                    new Point(wa.Right - 10, wa.Top + 10),
+                    new Point(wa.Left + wa.Width / 2, wa.Bottom - 2)
+                };
+
+                for (int cycle = 0; cycle < 40; cycle++)
+                {
+                    bool dark = (cycle % 2 == 0);
+                    Point anchor = anchors[cycle % anchors.Length];
+                    menu.ApplyThemeOverride(dark);
+                    menu.ShowAt(anchor);
+                    Application.DoEvents();
+
+                    if (!menu.Visible) { return 11; }
+                    if (menu.Left < wa.Left || menu.Top < wa.Top || menu.Right > wa.Right || menu.Bottom > wa.Bottom)
+                    {
+                        return 12;
+                    }
+
+                    if (!string.IsNullOrEmpty(screenshotDir) && cycle < 2)
+                    {
+                        Directory.CreateDirectory(screenshotDir);
+                        string file = Path.Combine(screenshotDir, dark ? "tray-menu-dark.png" : "tray-menu-light.png");
+                        menu.SaveRenderToFile(file);
+                    }
+
+                    if (cycle % 3 == 0)
+                    {
+                        menu.SimulateEscape();
+                    }
+                    else
+                    {
+                        menu.Hide();
+                    }
+                    Application.DoEvents();
+                    if (menu.Visible) { return 13; }
+                }
+            }
+            return 0;
+        }
+
+        private static int RunSelfTest(string portableRoot, string pythonExe, string serverScript, string cliDataDir)
+        {
+            if (!File.Exists(pythonExe) || !File.Exists(serverScript))
+            {
+                return 2;
+            }
+            string dataDir = ResolveDataDir(portableRoot, cliDataDir);
+            Directory.CreateDirectory(dataDir);
+
+            int port = FindFreePort(8780);
+            string token = GenerateRandomToken();
+            Process proc = null;
+
+            try
+            {
+                var psi = new ProcessStartInfo(pythonExe)
+                {
+                    Arguments = string.Format("\"{0}\" --data-dir \"{1}\" --port {2} --control-token \"{3}\"", serverScript, dataDir, port, token),
+                    WorkingDirectory = Path.GetDirectoryName(serverScript),
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true
+                };
+                proc = Process.Start(psi);
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+
+                string healthUrl = string.Format("http://127.0.0.1:{0}/healthz/", port);
+                bool responded = false;
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 35000)
+                {
+                    if (proc.HasExited) { return 3; }
+                    try
+                    {
+                        var req = (HttpWebRequest)WebRequest.Create(healthUrl);
+                        req.Timeout = 8000;
+                        using (var resp = (HttpWebResponse)req.GetResponse())
+                        {
+                            if ((int)resp.StatusCode == 200)
+                            {
+                                responded = true;
+                                break;
+                            }
+                        }
+                    }
+                    catch (WebException wex)
+                    {
+                        var resp = wex.Response as HttpWebResponse;
+                        // In a clean CI environment without PostgreSQL, 503 JSON from /healthz/ proves WSGI + Django + 503 guard work.
+                        if (resp != null && (int)resp.StatusCode == 503)
+                        {
+                            responded = true;
+                            break;
+                        }
+                    }
+                    catch { }
+                    Thread.Sleep(400);
+                }
+
+                if (!responded) { return 4; }
+
+                // Verify root page responds cleanly (200, 302 login redirect, or 503 recovery page — never 500).
+                try
+                {
+                    var rootReq = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/", port));
+                    rootReq.Timeout = 8000;
+                    rootReq.AllowAutoRedirect = false;
+                    using (var rootResp = (HttpWebResponse)rootReq.GetResponse())
+                    {
+                        int code = (int)rootResp.StatusCode;
+                        if (code != 200 && code != 302) { return 5; }
+                    }
+                }
+                catch (WebException wex)
+                {
+                    var resp = wex.Response as HttpWebResponse;
+                    if (resp == null || (int)resp.StatusCode != 503) { return 5; }
+                }
+
+                // Graceful shutdown via loopback control token.
+                try
+                {
+                    var stopReq = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/__decisionops_shutdown", port));
+                    stopReq.Method = "POST";
+                    stopReq.Timeout = 3000;
+                    stopReq.Headers["X-DecisionOps-Control-Token"] = token;
+                    stopReq.ContentLength = 0;
+                    using (var stopResp = (HttpWebResponse)stopReq.GetResponse()) { }
+                }
+                catch { }
+
+                if (!proc.WaitForExit(8000))
+                {
+                    proc.Kill();
+                    return 6;
+                }
+                return 0;
+            }
+            finally
+            {
+                if (proc != null && !proc.HasExited)
+                {
+                    try { proc.Kill(); } catch { }
+                }
+            }
+        }
+
+        public static int FindFreePort(int preferred)
+        {
+            for (int p = preferred; p < preferred + 40; p++)
+            {
+                try
+                {
+                    var listener = new TcpListener(IPAddress.Loopback, p);
+                    listener.Start();
+                    listener.Stop();
+                    return p;
+                }
+                catch { }
+            }
+            var fallback = new TcpListener(IPAddress.Loopback, 0);
+            fallback.Start();
+            int assigned = ((IPEndPoint)fallback.LocalEndpoint).Port;
+            fallback.Stop();
+            return assigned;
+        }
+
+        public static string GenerateRandomToken()
+        {
+            byte[] buf = new byte[24];
+            using (var rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(buf);
+            }
+            return Convert.ToBase64String(buf).Replace("+", "-").Replace("/", "_").TrimEnd('=');
+        }
+    }
+
+    internal sealed class DecisionOpsWindow : Form
+    {
+        private readonly string _userDataFolder;
+        private WebView2 _webView;
+        private Panel _overlay;
+        private Label _statusLabel;
+        private Label _detailLabel;
+        private Button _retryBtn;
+        private Button _configBtn;
+        private string _targetUrl = "";
+        private bool _webViewReady;
+        private bool _allowClose;
+
+        public event Action RetryRequested;
+        public event Action ConfigureDbRequested;
+
+        public DecisionOpsWindow(string userDataFolder, Icon brandIcon)
+        {
+            _userDataFolder = userDataFolder;
+            Text = "DecisionOps";
+            Width = 1280;
+            Height = 840;
+            MinimumSize = new Size(880, 620);
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Icon = brandIcon;
+
+            bool dark = NativeTheme.IsWindowsDarkMode();
+            BackColor = dark ? Color.FromArgb(11, 17, 32) : Color.FromArgb(244, 246, 251);
+
+            _overlay = new Panel { Dock = DockStyle.Fill, BackColor = BackColor };
+            _statusLabel = new Label
+            {
+                Text = "Starting DecisionOps...",
+                Font = new Font("Segoe UI", 14f, FontStyle.Bold),
+                ForeColor = dark ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42),
+                AutoSize = true
+            };
+            _detailLabel = new Label
+            {
+                Text = "Validating portable runtime, PostgreSQL 18.7+ connection, and local WSGI server.",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+                ForeColor = dark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(71, 85, 105),
+                AutoSize = true
+            };
+            _retryBtn = new Button { Text = "Retry Connection", Width = 150, Height = 36, Visible = false };
+            _retryBtn.Click += delegate { if (RetryRequested != null) { RetryRequested(); } };
+
+            _configBtn = new Button { Text = "PostgreSQL Profiles...", Width = 180, Height = 36, Visible = false };
+            _configBtn.Click += delegate { if (ConfigureDbRequested != null) { ConfigureDbRequested(); } };
+
+            _overlay.Controls.Add(_statusLabel);
+            _overlay.Controls.Add(_detailLabel);
+            _overlay.Controls.Add(_retryBtn);
+            _overlay.Controls.Add(_configBtn);
+            _overlay.Resize += delegate { LayoutOverlay(); };
+
+            Controls.Add(_overlay);
+            HandleCreated += delegate { NativeTheme.ApplyWindowChrome(Handle, NativeTheme.IsWindowsDarkMode(), false); };
+            Shown += delegate
+            {
+                NativeTheme.ApplyWindowChrome(Handle, NativeTheme.IsWindowsDarkMode(), false);
+                LayoutOverlay();
+            };
+            FormClosing += delegate(object s, FormClosingEventArgs e)
+            {
+                if (!_allowClose && e.CloseReason == CloseReason.UserClosing)
+                {
+                    e.Cancel = true;
+                    Hide();
+                }
+            };
+        }
+
+        private void LayoutOverlay()
+        {
+            int cx = Math.Max(40, (_overlay.ClientSize.Width - Math.Max(_statusLabel.Width, _detailLabel.Width)) / 2);
+            int cy = Math.Max(40, (_overlay.ClientSize.Height / 2) - 48);
+            _statusLabel.Location = new Point(cx, cy);
+            _detailLabel.Location = new Point(cx, cy + 36);
+            _retryBtn.Location = new Point(cx, cy + 76);
+            _configBtn.Location = new Point(cx + 162, cy + 76);
+        }
+
+        public void ShowStatus(string heading, string detail, bool showActions)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)delegate { ShowStatus(heading, detail, showActions); });
+                return;
+            }
+            _statusLabel.Text = heading;
+            _detailLabel.Text = detail;
+            _retryBtn.Visible = showActions;
+            _configBtn.Visible = showActions;
+            _overlay.Visible = true;
+            _overlay.BringToFront();
+            LayoutOverlay();
+        }
+
+        public async void NavigateToUrl(string url)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)delegate { NavigateToUrl(url); });
+                return;
+            }
+            _targetUrl = url;
+            if (_webView == null)
+            {
+                try
+                {
+                    _webView = new WebView2 { Dock = DockStyle.Fill };
+                    Controls.Add(_webView);
+                    _overlay.BringToFront();
+
+                    Directory.CreateDirectory(_userDataFolder);
+                    var env = await CoreWebView2Environment.CreateAsync(null, _userDataFolder);
+                    await _webView.EnsureCoreWebView2Async(env);
+
+                    _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+                    _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                    _webView.CoreWebView2.NavigationCompleted += delegate(object s, CoreWebView2NavigationCompletedEventArgs args)
+                    {
+                        if (args.IsSuccess)
+                        {
+                            _overlay.Visible = false;
+                        }
+                        else
+                        {
+                            ShowStatus(
+                                "Local connection interrupted",
+                                "DecisionOps could not reach the local server. Click Retry or inspect diagnostics from the tray icon.",
+                                true
+                            );
+                        }
+                    };
+                    _webViewReady = true;
+                }
+                catch (Exception ex)
+                {
+                    ShowStatus(
+                        "WebView2 runtime unavailable",
+                        "Embedded desktop view requires Microsoft Edge WebView2 (" + ex.Message + ").",
+                        true
+                    );
+                    return;
+                }
+            }
+
+            if (_webViewReady && !string.IsNullOrEmpty(_targetUrl))
+            {
+                _webView.CoreWebView2.Navigate(_targetUrl);
+            }
+        }
+
+        public void AllowRealClose() { _allowClose = true; }
+    }
+
+    internal sealed class DecisionOpsAppContext : ApplicationContext
+    {
+        private readonly string _portableRoot;
+        private readonly string _pythonExe;
+        private readonly string _serverScript;
+        private readonly string _dataDir;
+        private readonly Icon _brandIcon;
+        private readonly NotifyIcon _tray;
+        private readonly ModernTrayMenu _trayMenu;
+        private readonly DecisionOpsWindow _mainWindow;
+        private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private readonly EventWaitHandle _activateEvent;
+        private readonly Thread _activateThread;
+
+        private Process _serverProc;
+        private Process _tunnelProc;
+        private int _port;
+        private string _controlToken = "";
+        private string _activeRemoteUrl = "";
+        private string _activeRemoteCredential = "";
+        private volatile bool _exiting;
+
+        public DecisionOpsAppContext(string portableRoot, string pythonExe, string serverScript, string dataDir)
+        {
+            _portableRoot = portableRoot;
+            _pythonExe = pythonExe;
+            _serverScript = serverScript;
+            _dataDir = dataDir;
+            _brandIcon = NativeTheme.CreateBrandIcon();
+
+            _mainWindow = new DecisionOpsWindow(Path.Combine(_dataDir, "webview2-profile"), _brandIcon);
+            _mainWindow.RetryRequested += delegate { StartServerAndConnect(false); };
+            _mainWindow.ConfigureDbRequested += delegate { OpenProfilesDialog(); };
+
+            var entries = new List<ModernMenuEntry>
+            {
+                ModernMenuEntry.Action("Open DecisionOps", "\uE8A7", delegate { ShowMainWindow(); }, true, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action("Application & PostgreSQL Status...", "\uE9D2", delegate { ShowHealthDialog(); }, false, false),
+                ModernMenuEntry.Action("PostgreSQL 18.7+ Profiles...", "\uE968", delegate { OpenProfilesDialog(); }, false, false),
+                ModernMenuEntry.Action("Remote Access (Cloudflare)...", "\uE774", delegate { OpenRemoteAccessDialog(); }, false, false),
+                ModernMenuEntry.Action("System Diagnostics...", "\uE9D9", delegate { ShowDiagnosticsDialog(); }, false, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action("Open Data Folder", "\uE8B7", delegate { Process.Start("explorer.exe", _dataDir); }, false, false),
+                ModernMenuEntry.Action("Open Logs", "\uE8A5", delegate { OpenLogsFolder(); }, false, false),
+                ModernMenuEntry.Action("Restart DecisionOps", "\uE72C", delegate { StartServerAndConnect(false); }, false, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action("Stop DecisionOps & Exit", "\uE7E8", delegate { ExitCleanly(); }, false, true)
+            };
+            _trayMenu = new ModernTrayMenu(entries);
+
+            _tray = new NotifyIcon
+            {
+                Icon = _brandIcon,
+                Text = "DecisionOps (Portable)",
+                Visible = true
+            };
+            _tray.MouseUp += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Right)
+                {
+                    if (_trayMenu.Visible || _trayMenu.WasRecentlyDismissed())
+                    {
+                        _trayMenu.Hide();
+                    }
+                    else
+                    {
+                        _trayMenu.ShowAt(Cursor.Position);
+                    }
+                }
+                else if (e.Button == MouseButtons.Left)
+                {
+                    ShowMainWindow();
+                }
+            };
+            _tray.DoubleClick += delegate { ShowMainWindow(); };
+
+            _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DecisionOps_Portable_Activate_v1");
+            _activateThread = new Thread(ListenForActivation) { IsBackground = true };
+            _activateThread.Start();
+
+            ShowMainWindow();
+            StartServerAndConnect(true);
+        }
+
+        private void ListenForActivation()
+        {
+            while (!_exiting)
+            {
+                if (_activateEvent.WaitOne(500) && !_exiting)
+                {
+                    try { _mainWindow.BeginInvoke((Action)ShowMainWindow); } catch { }
+                }
+            }
+        }
+
+        private void ShowMainWindow()
+        {
+            if (_mainWindow.IsDisposed) { return; }
+            if (!_mainWindow.Visible) { _mainWindow.Show(); }
+            if (_mainWindow.WindowState == FormWindowState.Minimized) { _mainWindow.WindowState = FormWindowState.Normal; }
+            _mainWindow.Activate();
+            _mainWindow.BringToFront();
+        }
+
+        private void OpenLogsFolder()
+        {
+            string logsDir = Path.Combine(_dataDir, "logs");
+            Directory.CreateDirectory(logsDir);
+            Process.Start("explorer.exe", logsDir);
+        }
+
+        private string RunBridgeCommand(string arguments, string stdinJson, out int exitCode)
+        {
+            var psi = new ProcessStartInfo(_pythonExe)
+            {
+                Arguments = string.Format("\"{0}\" --data-dir \"{1}\" {2}", _serverScript, _dataDir, arguments),
+                WorkingDirectory = Path.GetDirectoryName(_serverScript),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = stdinJson != null
+            };
+            using (var proc = Process.Start(psi))
+            {
+                if (stdinJson != null)
+                {
+                    proc.StandardInput.Write(stdinJson);
+                    proc.StandardInput.Close();
+                }
+                string output = proc.StandardOutput.ReadToEnd();
+                proc.WaitForExit(35000);
+                exitCode = proc.ExitCode;
+                return output.Trim();
+            }
+        }
+
+        private void StartServerAndConnect(bool firstRunCheck)
+        {
+            _mainWindow.ShowStatus(
+                "Starting DecisionOps...",
+                "Validating portable runtime, PostgreSQL 18.7+ connection, and local WSGI server.",
+                false
+            );
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                StopServer();
+                _port = Program.FindFreePort(8000);
+                _controlToken = Program.GenerateRandomToken();
+
+                var psi = new ProcessStartInfo(_pythonExe)
+                {
+                    Arguments = string.Format("\"{0}\" --data-dir \"{1}\" --port {2} --control-token \"{3}\"", _serverScript, _dataDir, _port, _controlToken),
+                    WorkingDirectory = Path.GetDirectoryName(_serverScript),
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                _serverProc = Process.Start(psi);
+                _serverProc.BeginOutputReadLine();
+                _serverProc.BeginErrorReadLine();
+
+                string healthUrl = string.Format("http://127.0.0.1:{0}/healthz/", _port);
+                bool serverUp = false;
+                bool dbOk = false;
+                var sw = Stopwatch.StartNew();
+
+                while (sw.ElapsedMilliseconds < 35000)
+                {
+                    if (_serverProc == null || _serverProc.HasExited) { break; }
+                    try
+                    {
+                        var req = (HttpWebRequest)WebRequest.Create(healthUrl);
+                        req.Timeout = 8000;
+                        using (var resp = (HttpWebResponse)req.GetResponse())
+                        {
+                            serverUp = true;
+                            dbOk = ((int)resp.StatusCode == 200);
+                            break;
+                        }
+                    }
+                    catch (WebException wex)
+                    {
+                        var resp = wex.Response as HttpWebResponse;
+                        if (resp != null && (int)resp.StatusCode == 503)
+                        {
+                            serverUp = true;
+                            dbOk = false;
+                            break;
+                        }
+                    }
+                    catch { }
+                    Thread.Sleep(400);
+                }
+
+                _mainWindow.BeginInvoke((Action)delegate
+                {
+                    if (!serverUp)
+                    {
+                        _mainWindow.ShowStatus(
+                            "DecisionOps server failed to start",
+                            "Review server logs in your data folder or click Retry.",
+                            true
+                        );
+                        return;
+                    }
+                    if (!dbOk && firstRunCheck)
+                    {
+                        _mainWindow.ShowStatus(
+                            "PostgreSQL 18.7+ configuration required",
+                            "Configure a local or external PostgreSQL 18.7+ profile before continuing.",
+                            true
+                        );
+                        OpenProfilesDialog();
+                        return;
+                    }
+                    _mainWindow.NavigateToUrl(string.Format("http://127.0.0.1:{0}/", _port));
+                });
+            });
+        }
+
+        private void StopServer()
+        {
+            if (_serverProc == null) { return; }
+            try
+            {
+                if (!_serverProc.HasExited && _port > 0 && !string.IsNullOrEmpty(_controlToken))
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/__decisionops_shutdown", _port));
+                    req.Method = "POST";
+                    req.Timeout = 2000;
+                    req.Headers["X-DecisionOps-Control-Token"] = _controlToken;
+                    req.ContentLength = 0;
+                    using (var resp = (HttpWebResponse)req.GetResponse()) { }
+                }
+            }
+            catch { }
+            try
+            {
+                if (!_serverProc.WaitForExit(4000)) { _serverProc.Kill(); }
+            }
+            catch { }
+            _serverProc = null;
+        }
+
+        private void ShowHealthDialog()
+        {
+            string summary = "Server is not running.";
+            if (_port > 0)
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/healthz/", _port));
+                    req.Timeout = 3000;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var reader = new StreamReader(resp.GetResponseStream()))
+                    {
+                        summary = FormatHealthJson(reader.ReadToEnd());
+                    }
+                }
+                catch (WebException wex)
+                {
+                    var resp = wex.Response as HttpWebResponse;
+                    if (resp != null)
+                    {
+                        using (var reader = new StreamReader(resp.GetResponseStream()))
+                        {
+                            summary = FormatHealthJson(reader.ReadToEnd());
+                        }
+                    }
+                    else
+                    {
+                        summary = "Could not reach local DecisionOps health endpoint.";
+                    }
+                }
+            }
+            MessageBox.Show(summary, "DecisionOps Status", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private string FormatHealthJson(string jsonText)
+        {
+            try
+            {
+                var doc = _json.Deserialize<Dictionary<string, object>>(jsonText);
+                var sb = new StringBuilder();
+                sb.AppendLine("Status: " + (doc.ContainsKey("status") ? doc["status"] : "unknown"));
+                if (doc.ContainsKey("version")) { sb.AppendLine("PostgreSQL Server: " + doc["version"]); }
+                if (doc.ContainsKey("host") && doc.ContainsKey("port")) { sb.AppendLine("Endpoint: " + doc["host"] + ":" + doc["port"]); }
+                if (doc.ContainsKey("database")) { sb.AppendLine("Database: " + doc["database"]); }
+                if (doc.ContainsKey("user")) { sb.AppendLine("Application Role: " + doc["user"]); }
+                if (doc.ContainsKey("error")) { sb.AppendLine("Detail: " + doc["error"]); }
+                sb.AppendLine("Remote Access: " + (string.IsNullOrEmpty(_activeRemoteUrl) ? "Disabled (loopback only)" : "ACTIVE (" + _activeRemoteUrl + ")"));
+                return sb.ToString();
+            }
+            catch { return jsonText; }
+        }
+
+        private void ShowDiagnosticsDialog()
+        {
+            int code;
+            string raw = RunBridgeCommand("--diagnostics-json", null, out code);
+            MessageBox.Show(
+                string.IsNullOrEmpty(raw) ? "Diagnostics unavailable." : raw,
+                "DecisionOps System Diagnostics",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information
+            );
+        }
+
+        private void OpenProfilesDialog()
+        {
+            using (var form = new PostgresProfilesForm(this))
+            {
+                if (form.ShowDialog(_mainWindow) == DialogResult.OK)
+                {
+                    StartServerAndConnect(false);
+                }
+            }
+        }
+
+        private void OpenRemoteAccessDialog()
+        {
+            using (var form = new RemoteAccessForm(this))
+            {
+                form.ShowDialog(_mainWindow);
+            }
+        }
+
+        internal string InvokeBridge(string args, string stdinJson, out int code)
+        {
+            return RunBridgeCommand(args, stdinJson, out code);
+        }
+
+        internal string ActiveRemoteUrl { get { return _activeRemoteUrl; } }
+        internal string ActiveRemoteCredential { get { return _activeRemoteCredential; } }
+
+        internal bool StartQuickTunnel(out string urlOut, out string credentialOut, out string errorOut)
+        {
+            urlOut = "";
+            credentialOut = "";
+            errorOut = "";
+
+            int code;
+            string cfJson = RunBridgeCommand("--discover-cloudflared", null, out code);
+            var cf = _json.Deserialize<Dictionary<string, object>>(cfJson);
+            string cfExe = cf.ContainsKey("path") ? Convert.ToString(cf["path"]) : "";
+            bool cfSigned = cf.ContainsKey("signed") && Convert.ToBoolean(cf["signed"]);
+
+            if (string.IsNullOrEmpty(cfExe) || !File.Exists(cfExe))
+            {
+                errorOut = "cloudflared.exe was not found. Place signed cloudflared.exe in tools\\ or install Cloudflare Tunnel.";
+                return false;
+            }
+            if (!cfSigned)
+            {
+                errorOut = "Refused to launch cloudflared.exe because its Windows Authenticode signature could not be verified as Cloudflare.";
+                return false;
+            }
+
+            string credJson = RunBridgeCommand("--remote-rotate-credential", null, out code);
+            var cred = _json.Deserialize<Dictionary<string, object>>(credJson);
+            string plaintextCred = Convert.ToString(cred["credential"]);
+
+            StopTunnel();
+
+            string foundUrl = "";
+            bool tunnelRegistered = false;
+            bool rateLimited429 = false;
+            var tunnelReady = new ManualResetEventSlim(false);
+            var regex = new Regex(@"https://[a-z0-9-]+\.trycloudflare\.com", RegexOptions.IgnoreCase);
+
+            var psi = new ProcessStartInfo(cfExe)
+            {
+                Arguments = string.Format("tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:{0}", _port),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            _tunnelProc = Process.Start(psi);
+            _tunnelProc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+            {
+                if (e.Data == null) { return; }
+                if (e.Data.IndexOf("status 429", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    rateLimited429 = true;
+                    tunnelReady.Set();
+                    return;
+                }
+                if (string.IsNullOrEmpty(foundUrl))
+                {
+                    var m = regex.Match(e.Data);
+                    if (m.Success) { foundUrl = m.Value; }
+                }
+                if (!tunnelRegistered && e.Data.IndexOf("Registered tunnel connection", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    tunnelRegistered = true;
+                }
+                if (!string.IsNullOrEmpty(foundUrl) && tunnelRegistered)
+                {
+                    tunnelReady.Set();
+                }
+            };
+            _tunnelProc.BeginErrorReadLine();
+
+            if (!tunnelReady.Wait(22000) || rateLimited429 || string.IsNullOrEmpty(foundUrl))
+            {
+                StopTunnel();
+                errorOut = rateLimited429
+                    ? "Cloudflare Quick Tunnel rate-limited this IP (HTTP 429). Wait a few minutes or configure a Named Tunnel."
+                    : "Could not establish Cloudflare Quick Tunnel. Verify Internet connectivity and retry.";
+                return false;
+            }
+
+            string host = new Uri(foundUrl).Host;
+            var credRecord = new Dictionary<string, object>
+            {
+                { "hash_hex", cred["hash_hex"] },
+                { "salt_hex", cred["salt_hex"] },
+                { "created_at", cred["created_at"] }
+            };
+            if (!PushRemoteConfigToServer(true, host, credRecord))
+            {
+                StopTunnel();
+                errorOut = "Failed to register remote hostname with local DecisionOps server.";
+                return false;
+            }
+
+            if (!WaitForPublicTunnelReady(foundUrl, 30000))
+            {
+                StopTunnel();
+                errorOut = "Cloudflare tunnel started, but the public HTTPS URL did not respond within 30 seconds.";
+                return false;
+            }
+
+            _activeRemoteUrl = foundUrl;
+            _activeRemoteCredential = plaintextCred;
+            urlOut = foundUrl;
+            credentialOut = plaintextCred;
+            return true;
+        }
+
+        private bool PushRemoteConfigToServer(bool enabled, string host, Dictionary<string, object> credRecord)
+        {
+            if (_port <= 0 || string.IsNullOrEmpty(_controlToken)) { return false; }
+            try
+            {
+                var payload = new Dictionary<string, object>
+                {
+                    { "enabled", enabled },
+                    { "host", host ?? "" },
+                    { "credential_record", credRecord }
+                };
+                byte[] bytes = Encoding.UTF8.GetBytes(_json.Serialize(payload));
+                var req = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/__decisionops_remote", _port));
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Timeout = 3000;
+                req.Headers["X-DecisionOps-Control-Token"] = _controlToken;
+                req.ContentLength = bytes.Length;
+                using (var stream = req.GetRequestStream()) { stream.Write(bytes, 0, bytes.Length); }
+                using (var resp = (HttpWebResponse)req.GetResponse()) { return (int)resp.StatusCode == 200; }
+            }
+            catch { return false; }
+        }
+
+        private static bool WaitForPublicTunnelReady(string url, int timeoutMs)
+        {
+            var sw = Stopwatch.StartNew();
+            Thread.Sleep(6000);
+            string probe = url.TrimEnd('/') + "/healthz/";
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(probe);
+                    req.Timeout = 4000;
+                    req.AllowAutoRedirect = false;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        if ((int)resp.StatusCode < 500) { return true; }
+                    }
+                }
+                catch (WebException wex)
+                {
+                    var resp = wex.Response as HttpWebResponse;
+                    if (resp != null && (int)resp.StatusCode < 500) { return true; }
+                }
+                catch { }
+                Thread.Sleep(2000);
+            }
+            return false;
+        }
+
+        internal void StopTunnel()
+        {
+            _activeRemoteUrl = "";
+            _activeRemoteCredential = "";
+            PushRemoteConfigToServer(false, "", null);
+            if (_tunnelProc != null)
+            {
+                try
+                {
+                    if (!_tunnelProc.HasExited)
+                    {
+                        _tunnelProc.Kill();
+                        _tunnelProc.WaitForExit(3000);
+                    }
+                }
+                catch { }
+                _tunnelProc = null;
+            }
+        }
+
+        private void ExitCleanly()
+        {
+            _exiting = true;
+            if (_trayMenu != null) { _trayMenu.Hide(); _trayMenu.Dispose(); }
+            StopTunnel();
+            StopServer();
+            try { _mainWindow.AllowRealClose(); _mainWindow.Close(); _mainWindow.Dispose(); } catch { }
+            _tray.Visible = false;
+            _tray.Dispose();
+            if (_brandIcon != null) { _brandIcon.Dispose(); }
+            ExitThread();
+        }
+    }
+
+    internal sealed class PostgresProfilesForm : Form
+    {
+        private readonly DecisionOpsAppContext _ctx;
+        private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private readonly TextBox _nameBox = new TextBox { Text = "Local PostgreSQL 18.7+" };
+        private readonly TextBox _hostBox = new TextBox { Text = "127.0.0.1" };
+        private readonly TextBox _portBox = new TextBox { Text = "5433" };
+        private readonly TextBox _dbBox = new TextBox { Text = "decisionops_local" };
+        private readonly TextBox _userBox = new TextBox { Text = "decisionops_app" };
+        private readonly TextBox _passBox = new TextBox { UseSystemPasswordChar = true };
+        private readonly ComboBox _sslBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly Label _statusLabel = new Label { AutoSize = true };
+
+        public PostgresProfilesForm(DecisionOpsAppContext ctx)
+        {
+            _ctx = ctx;
+            Text = "PostgreSQL 18.7+ Connection Profiles";
+            Width = 540;
+            Height = 450;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Padding = new Padding(16);
+
+            _sslBox.Items.AddRange(new object[] { "prefer", "require", "verify-ca", "verify-full" });
+            _sslBox.SelectedIndex = 0;
+
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            AddRow(layout, 0, "Profile Name:", _nameBox);
+            AddRow(layout, 1, "Host:", _hostBox);
+            AddRow(layout, 2, "Port:", _portBox);
+            AddRow(layout, 3, "Database:", _dbBox);
+            AddRow(layout, 4, "Username:", _userBox);
+            AddRow(layout, 5, "Password:", _passBox);
+            AddRow(layout, 6, "SSL Mode:", _sslBox);
+
+            var btnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            var testBtn = new Button { Text = "Test Connection", Width = 140, Height = 34 };
+            testBtn.Click += delegate
+            {
+                int code;
+                string res = _ctx.InvokeBridge("--test-profile-json", SerializeForm(), out code);
+                var parsed = _json.Deserialize<Dictionary<string, object>>(res);
+                if (parsed.ContainsKey("ok") && Convert.ToBoolean(parsed["ok"]))
+                {
+                    _statusLabel.Text = "Connected to PostgreSQL " + parsed["server_version"] + " (" + parsed["database"] + " as " + parsed["user"] + ").";
+                }
+                else
+                {
+                    _statusLabel.Text = parsed.ContainsKey("error") ? Convert.ToString(parsed["error"]) : res;
+                }
+            };
+            var saveBtn = new Button { Text = "Save & Connect", Width = 140, Height = 34 };
+            saveBtn.Click += delegate
+            {
+                int code;
+                string testRes = _ctx.InvokeBridge("--test-profile-json", SerializeForm(), out code);
+                var parsed = _json.Deserialize<Dictionary<string, object>>(testRes);
+                if (!parsed.ContainsKey("ok") || !Convert.ToBoolean(parsed["ok"]))
+                {
+                    _statusLabel.Text = parsed.ContainsKey("error") ? Convert.ToString(parsed["error"]) : testRes;
+                    return;
+                }
+                _ctx.InvokeBridge("--save-profile-json", SerializeForm(), out code);
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+            var closeBtn = new Button { Text = "Close", Width = 90, Height = 34 };
+            closeBtn.Click += delegate { Close(); };
+            btnRow.Controls.Add(testBtn);
+            btnRow.Controls.Add(saveBtn);
+            btnRow.Controls.Add(closeBtn);
+            layout.Controls.Add(btnRow, 0, 7);
+            layout.SetColumnSpan(btnRow, 2);
+
+            _statusLabel.MaximumSize = new Size(480, 0);
+            _statusLabel.Text = "Credentials are encrypted locally with Windows DPAPI and stored outside the portable folder.";
+            layout.Controls.Add(_statusLabel, 0, 8);
+            layout.SetColumnSpan(_statusLabel, 2);
+
+            Controls.Add(layout);
+        }
+
+        private string SerializeForm()
+        {
+            var payload = new Dictionary<string, object>
+            {
+                { "name", _nameBox.Text.Trim() },
+                { "host", _hostBox.Text.Trim() },
+                { "port", _portBox.Text.Trim() },
+                { "dbname", _dbBox.Text.Trim() },
+                { "user", _userBox.Text.Trim() },
+                { "password", _passBox.Text },
+                { "sslmode", Convert.ToString(_sslBox.SelectedItem) }
+            };
+            return _json.Serialize(payload);
+        }
+
+        private static void AddRow(TableLayoutPanel panel, int row, string label, Control control)
+        {
+            control.Dock = DockStyle.Fill;
+            panel.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
+            panel.Controls.Add(control, 1, row);
+        }
+    }
+
+    internal sealed class RemoteAccessForm : Form
+    {
+        private readonly DecisionOpsAppContext _ctx;
+        private readonly TextBox _urlBox = new TextBox { ReadOnly = true, Dock = DockStyle.Fill };
+        private readonly TextBox _credBox = new TextBox { ReadOnly = true, Dock = DockStyle.Fill };
+        private readonly Label _statusLabel = new Label { AutoSize = true };
+
+        public RemoteAccessForm(DecisionOpsAppContext ctx)
+        {
+            _ctx = ctx;
+            Text = "Remote Access (Cloudflare Tunnel)";
+            Width = 560;
+            Height = 360;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Padding = new Padding(16);
+
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            var intro = new Label
+            {
+                Text = "Expose only the local DecisionOps HTTP interface via an opt-in Cloudflare Quick Tunnel protected by a 256-bit DecisionOps credential plus operator login. PostgreSQL is never exposed.",
+                AutoSize = true,
+                MaximumSize = new Size(500, 0)
+            };
+            layout.Controls.Add(intro, 0, 0);
+            layout.SetColumnSpan(intro, 2);
+
+            layout.Controls.Add(new Label { Text = "Public HTTPS URL:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+            layout.Controls.Add(_urlBox, 1, 1);
+            layout.Controls.Add(new Label { Text = "256-bit Credential:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 2);
+            layout.Controls.Add(_credBox, 1, 2);
+
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            var startBtn = new Button { Text = "Start Quick Tunnel", Width = 145, Height = 36 };
+            var copyUrlBtn = new Button { Text = "Copy URL", Width = 95, Height = 36 };
+            var copyCredBtn = new Button { Text = "Copy Key", Width = 95, Height = 36 };
+            var stopBtn = new Button { Text = "Stop & Revoke", Width = 125, Height = 36 };
+
+            startBtn.Click += delegate
+            {
+                startBtn.Enabled = false;
+                _statusLabel.Text = "Starting cloudflared (HTTP/2), awaiting tunnel registration and live HTTPS probe...";
+                Application.DoEvents();
+                string url, cred, err;
+                if (_ctx.StartQuickTunnel(out url, out cred, out err))
+                {
+                    _urlBox.Text = url;
+                    _credBox.Text = cred;
+                    _statusLabel.Text = "Remote access verified and ready over HTTPS.";
+                }
+                else
+                {
+                    _statusLabel.Text = err;
+                }
+                startBtn.Enabled = true;
+            };
+            copyUrlBtn.Click += delegate { if (!string.IsNullOrEmpty(_urlBox.Text)) { Clipboard.SetText(_urlBox.Text); } };
+            copyCredBtn.Click += delegate { if (!string.IsNullOrEmpty(_credBox.Text)) { Clipboard.SetText(_credBox.Text); } };
+            stopBtn.Click += delegate
+            {
+                _ctx.StopTunnel();
+                int code;
+                _ctx.InvokeBridge("--remote-revoke-credential", null, out code);
+                _urlBox.Text = "";
+                _credBox.Text = "";
+                _statusLabel.Text = "Remote tunnel stopped and credential revoked.";
+            };
+
+            actions.Controls.Add(startBtn);
+            actions.Controls.Add(copyUrlBtn);
+            actions.Controls.Add(copyCredBtn);
+            actions.Controls.Add(stopBtn);
+            layout.Controls.Add(actions, 0, 3);
+            layout.SetColumnSpan(actions, 2);
+
+            _statusLabel.MaximumSize = new Size(500, 0);
+            _urlBox.Text = _ctx.ActiveRemoteUrl;
+            _credBox.Text = _ctx.ActiveRemoteCredential;
+            _statusLabel.Text = string.IsNullOrEmpty(_ctx.ActiveRemoteUrl)
+                ? "Remote access is currently disabled (loopback only)."
+                : "Remote access is active.";
+            layout.Controls.Add(_statusLabel, 0, 4);
+            layout.SetColumnSpan(_statusLabel, 2);
+
+            Controls.Add(layout);
+        }
+    }
+
+    internal sealed class ModernMenuEntry
+    {
+        public bool IsSeparator;
+        public string Text;
+        public string Glyph;
+        public Action Handler;
+        public bool IsPrimary;
+        public bool IsDestructive;
+
+        public static ModernMenuEntry Separator() { return new ModernMenuEntry { IsSeparator = true }; }
+
+        public static ModernMenuEntry Action(string text, string glyph, Action handler, bool primary, bool destructive)
+        {
+            return new ModernMenuEntry
+            {
+                IsSeparator = false,
+                Text = text,
+                Glyph = glyph,
+                Handler = handler,
+                IsPrimary = primary,
+                IsDestructive = destructive
+            };
+        }
+    }
+
+    internal sealed class ModernTrayMenu : Form
+    {
+        private const int CS_DROPSHADOW = 0x00020000;
+        private readonly List<ModernMenuEntry> _entries;
+        private readonly List<Rectangle> _itemBounds = new List<Rectangle>();
+        private int _hoverIndex = -1;
+        private bool? _themeOverride;
+        private DateTime _lastDismissUtc = DateTime.MinValue;
+
+        private const int MenuWidth = 290;
+        private const int PaddingX = 8;
+        private const int PaddingY = 8;
+        private const int ItemHeight = 36;
+        private const int SeparatorHeight = 11;
+
+        public ModernTrayMenu(List<ModernMenuEntry> entries)
+        {
+            _entries = entries;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            StartPosition = FormStartPosition.Manual;
+
+            RecalculateLayout();
+
+            Deactivate += delegate { _lastDismissUtc = DateTime.UtcNow; Hide(); };
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape)
+                {
+                    _lastDismissUtc = DateTime.UtcNow;
+                    Hide();
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Down)
+                {
+                    MoveSelection(1);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Up)
+                {
+                    MoveSelection(-1);
+                    e.Handled = true;
+                }
+                else if (e.KeyCode == Keys.Enter && _hoverIndex >= 0 && _hoverIndex < _entries.Count && !_entries[_hoverIndex].IsSeparator)
+                {
+                    Action handler = _entries[_hoverIndex].Handler;
+                    Hide();
+                    if (handler != null) { handler(); }
+                    e.Handled = true;
+                }
+            };
+            MouseMove += delegate(object s, MouseEventArgs e)
+            {
+                int idx = HitTest(e.Location);
+                if (idx != _hoverIndex) { _hoverIndex = idx; Invalidate(); }
+            };
+            MouseLeave += delegate
+            {
+                if (_hoverIndex != -1) { _hoverIndex = -1; Invalidate(); }
+            };
+            MouseUp += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) { return; }
+                int idx = HitTest(e.Location);
+                if (idx >= 0 && idx < _entries.Count && !_entries[idx].IsSeparator)
+                {
+                    Action handler = _entries[idx].Handler;
+                    Hide();
+                    if (handler != null) { handler(); }
+                }
+            };
+        }
+
+        private void MoveSelection(int delta)
+        {
+            int count = _entries.Count;
+            int idx = _hoverIndex;
+            for (int step = 0; step < count; step++)
+            {
+                idx = (idx + delta + count) % count;
+                if (!_entries[idx].IsSeparator)
+                {
+                    _hoverIndex = idx;
+                    Invalidate();
+                    return;
+                }
+            }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= CS_DROPSHADOW;
+                return cp;
+            }
+        }
+
+        public bool WasRecentlyDismissed() { return (DateTime.UtcNow - _lastDismissUtc).TotalMilliseconds < 180; }
+        public void ApplyThemeOverride(bool? dark) { _themeOverride = dark; Invalidate(); }
+        public void SimulateEscape() { _lastDismissUtc = DateTime.UtcNow; Hide(); }
+        private bool IsDark() { return _themeOverride.HasValue ? _themeOverride.Value : NativeTheme.IsWindowsDarkMode(); }
+
+        private void RecalculateLayout()
+        {
+            _itemBounds.Clear();
+            int y = PaddingY;
+            foreach (var entry in _entries)
+            {
+                int h = entry.IsSeparator ? SeparatorHeight : ItemHeight;
+                _itemBounds.Add(new Rectangle(PaddingX, y, MenuWidth - (PaddingX * 2), h));
+                y += h;
+            }
+            ClientSize = new Size(MenuWidth, y + PaddingY);
+        }
+
+        private int HitTest(Point p)
+        {
+            for (int i = 0; i < _itemBounds.Count; i++)
+            {
+                if (!_entries[i].IsSeparator && _itemBounds[i].Contains(p)) { return i; }
+            }
+            return -1;
+        }
+
+        public void ShowAt(Point anchor)
+        {
+            Rectangle wa = Screen.FromPoint(anchor).WorkingArea;
+            int x = anchor.X;
+            int y = anchor.Y - Height;
+
+            if (x + Width > wa.Right - 4) { x = wa.Right - Width - 4; }
+            if (x < wa.Left + 4) { x = wa.Left + 4; }
+            if (y < wa.Top + 4) { y = anchor.Y + 4; }
+            if (y + Height > wa.Bottom - 4) { y = wa.Bottom - Height - 4; }
+            if (y < wa.Top) { y = wa.Top; }
+
+            Location = new Point(x, y);
+            _hoverIndex = -1;
+            Show();
+            NativeTheme.ApplyWindowChrome(Handle, IsDark(), true);
+            Activate();
+            Invalidate();
+        }
+
+        public void SaveRenderToFile(string path)
+        {
+            using (var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
+            {
+                DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                bmp.Save(path, ImageFormat.Png);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            bool dark = IsDark();
+            Color bg = dark ? Color.FromArgb(17, 25, 43) : Color.FromArgb(255, 255, 255);
+            Color border = dark ? Color.FromArgb(37, 51, 77) : Color.FromArgb(216, 225, 238);
+            Color hoverBg = dark ? Color.FromArgb(28, 41, 66) : Color.FromArgb(232, 238, 252);
+            Color textColor = dark ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42);
+            Color glyphColor = dark ? Color.FromArgb(91, 141, 239) : Color.FromArgb(37, 78, 219);
+            Color dangerColor = dark ? Color.FromArgb(248, 113, 113) : Color.FromArgb(185, 28, 28);
+            Color sepColor = dark ? Color.FromArgb(37, 51, 77) : Color.FromArgb(226, 232, 240);
+
+            using (var bgBrush = new SolidBrush(bg)) { g.FillRectangle(bgBrush, ClientRectangle); }
+            using (var borderPen = new Pen(border, 1f)) { g.DrawRectangle(borderPen, 0, 0, Width - 1, Height - 1); }
+
+            string glyphFontName = FontExists("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+            using (var normalFont = new Font("Segoe UI", 9.5f, FontStyle.Regular))
+            using (var boldFont = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (var glyphFont = new Font(glyphFontName, 10.5f, FontStyle.Regular))
+            using (var sepPen = new Pen(sepColor, 1f))
+            {
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    ModernMenuEntry entry = _entries[i];
+                    Rectangle rect = _itemBounds[i];
+                    if (entry.IsSeparator)
+                    {
+                        int midY = rect.Top + rect.Height / 2;
+                        g.DrawLine(sepPen, rect.Left + 8, midY, rect.Right - 8, midY);
+                        continue;
+                    }
+
+                    if (i == _hoverIndex)
+                    {
+                        using (var path = RoundedRect(rect, 7))
+                        using (var hb = new SolidBrush(hoverBg)) { g.FillPath(hb, path); }
+                    }
+
+                    Color fg = entry.IsDestructive ? dangerColor : textColor;
+                    Color gc = entry.IsDestructive ? dangerColor : glyphColor;
+                    var glyphRect = new Rectangle(rect.Left + 10, rect.Top, 22, rect.Height);
+                    TextRenderer.DrawText(g, entry.Glyph, glyphFont, glyphRect, gc,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+                    var textRect = new Rectangle(rect.Left + 38, rect.Top, rect.Width - 46, rect.Height);
+                    TextRenderer.DrawText(g, entry.Text, entry.IsPrimary ? boldFont : normalFont, textRect, fg,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                }
+            }
+        }
+
+        private static bool FontExists(string name)
+        {
+            using (var f = new Font(name, 10f)) { return string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        private static GraphicsPath RoundedRect(Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(r.Left, r.Top, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+}

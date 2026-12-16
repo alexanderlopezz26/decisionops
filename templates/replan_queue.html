@@ -1,36 +1,63 @@
 {% extends 'base.html' %}
-{% block title %}Replan queue {{ queue.pk }} · DecisionOps{% endblock %}
+{% block title %}Replan queue {{ queue.pk }} — DecisionOps{% endblock %}
 {% block content %}
-<div class="heading"><h1>Replan queue {{ queue.pk }}</h1>
-  <a href="{% url 'work-queue' queue.pk %}">Back to published queue</a>
+<div class="heading">
+  <h1>Replan queue {{ queue.pk }}</h1>
+  <a class="button button-ghost" href="{% url 'work-queue' queue.pk %}">Back to published queue</a>
 </div>
 <section class="panel">
   <h2>Resume within the published day</h2>
-  <p>Published window (UTC) {{ window_start|date:'Y-m-d H:i:s' }} to {{ window_end|date:'Y-m-d H:i:s' }}.</p>
-  <p>Enter a resume time to preview open, deferred cases from this queue using their current estimates. The preview uses the latest recorded status, preserves existing bookings, and saves no changes.</p>
+  <p class="lead">Published window (UTC) {{ window_start|date:'Y-m-d H:i:s' }} to {{ window_end|date:'Y-m-d H:i:s' }}. Enter a resume time to preview open, deferred cases from this queue using their current estimates. The preview uses the latest recorded status, preserves existing bookings, and saves no changes.</p>
   <form method="get" class="fields">{{ form.as_p }}<button type="submit">Compare with published plan</button></form>
 </section>
 {% if preview %}
 <section class="panel">
   <h2>{{ preview.plan.strategy }} alternative</h2>
-  <p>{{ preview.free_minutes }} free whole minutes after resume across all gaps.
+  <ul class="kpi-grid">
+    <li><strong>{{ preview.free_minutes }} min</strong> free whole minutes across all gaps</li>
+    <li><strong>{{ preview.plan.selected|length }} / {{ preview.eligible }}</strong> eligible cases proposed</li>
+    <li><strong>{{ preview.plan.minutes }} min</strong> proposed effort</li>
+    <li><strong>{{ preview.plan.impact }}</strong> impact points</li>
+    <li><strong>{{ preview.plan.on_time }}</strong> projected on time</li>
+  </ul>
+  <p>
     {% if preview.slot_capacity %}Largest usable gap starts at {{ preview.slot_start|date:'Y-m-d H:i:s' }} UTC and provides {{ preview.slot_capacity }} minutes through {{ preview.slot_end|date:'Y-m-d H:i:s' }} UTC.
-    {% else %}No gap has a full minute available.{% endif %}</p>
+    {% else %}No gap has a full minute available.{% endif %}
+  </p>
   {% if preview.baseline %}<p>Largest gap only: {{ preview.baseline.selected|length }} proposed, {{ preview.baseline.impact }} impact, {{ preview.baseline.on_time }} projected on time.</p>{% endif %}
   <p>{% if preview.baseline %}Multiple gaps: {% endif %}{{ preview.plan.selected|length }} of {{ preview.eligible }} eligible cases proposed, using {{ preview.plan.minutes }} minutes. {{ preview.plan.impact }} impact, {{ preview.plan.on_time }} projected on time.</p>
-  <div class="table-wrap"><table>
-    <thead><tr><th scope="col">Case</th><th scope="col">Published finish (UTC)</th><th scope="col">Logged finish (UTC)</th><th scope="col">Alternative</th><th scope="col">SLA outlook</th></tr></thead>
-    <tbody>
-    {% for row in preview.rows %}
-      <tr><th scope="row">{{ row.item.case.external_id }}</th>
-        <td>{{ row.item.plan.completed_at|date:'Y-m-d H:i:s' }} · {{ row.item.planned_minutes }} min</td>
-        <td>{% if row.item.completed_at %}{{ row.item.completed_at|date:'Y-m-d H:i:s' }} · {{ row.item.actual_minutes }} min{% else %}—{% endif %}</td>
-        <td>{{ row.disposition }}{% if row.finish %}<br>{{ row.start|date:'Y-m-d H:i:s' }} to {{ row.finish|date:'Y-m-d H:i:s' }} UTC · {{ row.minutes }} min{% endif %}</td>
-        <td>{{ row.sla|default:'—' }}{% if row.sla %}<br>Due {{ row.due|date:'Y-m-d H:i:s' }} UTC{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Case</th>
+          <th scope="col">Published finish (UTC)</th>
+          <th scope="col">Logged finish (UTC)</th>
+          <th scope="col">Alternative</th>
+          <th scope="col">SLA outlook</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in preview.rows %}
+          <tr>
+            <th scope="row">{{ row.item.case.external_id }}</th>
+            <td>{{ row.item.plan.completed_at|date:'Y-m-d H:i:s' }}<span class="cell-sub">{{ row.item.planned_minutes }} min planned</span></td>
+            <td>{% if row.item.completed_at %}{{ row.item.completed_at|date:'Y-m-d H:i:s' }}<span class="cell-sub">{{ row.item.actual_minutes }} min logged</span>{% else %}—{% endif %}</td>
+            <td>
+              <span class="badge">{{ row.disposition }}</span>
+              {% if row.finish %}
+                <span class="cell-sub">{{ row.start|date:'Y-m-d H:i:s' }} to {{ row.finish|date:'Y-m-d H:i:s' }} UTC ({{ row.minutes }} min)</span>
+              {% endif %}
+            </td>
+            <td>
+              {{ row.sla|default:'—' }}
+              {% if row.sla %}<span class="cell-sub">Due {{ row.due|date:'Y-m-d H:i:s' }} UTC</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 {% endblock %}

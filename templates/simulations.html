@@ -1,16 +1,35 @@
 {% extends 'base.html' %}
-{% block title %}Simulations · DecisionOps{% endblock %}
+{% block title %}Simulations — DecisionOps{% endblock %}
 {% block content %}
-<h1>Simulations</h1>
+<div class="heading">
+  <h1>Simulations</h1>
+</div>
+<p class="lead">Freeze an immutable backlog snapshot at a reference time to compare FIFO and Weighted policies across your horizon.</p>
 <form class="panel fields" method="post">{% csrf_token %}{{ form.as_p }}<button>Compare policies</button></form>
 <section class="panel">
   <h2>Comparison history</h2>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Reference time (UTC)</th><th>Daily capacity (min)</th><th>Horizon (days)</th></tr></thead>
-    <tbody>{% for comparison in page_obj %}
-      <tr><th scope="row"><a href="{% url 'simulation-detail' comparison.pk %}">{{ comparison.as_of|date:'Y-m-d H:i' }}</a></th><td>{{ comparison.daily_capacity }}</td><td>{{ comparison.days }}</td></tr>
-    {% empty %}<tr><td colspan="3">No comparisons yet.</td></tr>{% endfor %}</tbody>
-  </table></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Reference time (UTC)</th>
+          <th scope="col">Daily capacity (min)</th>
+          <th scope="col">Horizon (days)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for comparison in page_obj %}
+          <tr>
+            <th scope="row"><a href="{% url 'simulation-detail' comparison.pk %}">{{ comparison.as_of|date:'Y-m-d H:i' }}</a></th>
+            <td>{{ comparison.daily_capacity }}</td>
+            <td>{{ comparison.days }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="3" class="empty-state">No comparisons yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% include 'pagination.html' %}
 </section>
 {% endblock %}

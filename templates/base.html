@@ -6,21 +6,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}DecisionOps{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'operations/site.css' %}">
+  <script src="{% static 'operations/theme.js' %}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="{% url 'backlog' %}">DecisionOps</a>
+      <a class="brand" href="{% url 'backlog' %}">
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="6" fill="#254edb"/>
+          <rect x="7" y="8" width="9" height="3.2" rx="1.6" fill="#ffffff"/>
+          <rect x="7" y="13" width="14" height="3.2" rx="1.6" fill="#93c5fd"/>
+          <rect x="7" y="18" width="11" height="3.2" rx="1.6" fill="#fbbf24"/>
+        </svg>
+        <span>DecisionOps</span>
+      </a>
       {% if user.is_authenticated %}
-        <nav aria-label="Main navigation">
-          <a href="{% url 'backlog' %}">Backlog</a>
-          <a href="{% url 'imports' %}">Imports</a>
-          <a href="{% url 'simulations' %}">Simulations</a>
-          <a href="{% url 'work-queues' %}">Work queues</a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <a href="{% url 'backlog' %}"{% if request.resolver_match.url_name == 'backlog' %} aria-current="page"{% endif %}>Backlog</a>
+          <a href="{% url 'imports' %}"{% if request.resolver_match.url_name in 'imports,import-detail' %} aria-current="page"{% endif %}>Imports</a>
+          <a href="{% url 'simulations' %}"{% if request.resolver_match.url_name in 'simulations,simulation-detail,day-planning' %} aria-current="page"{% endif %}>Simulations</a>
+          <a href="{% url 'work-queues' %}"{% if request.resolver_match.url_name in 'work-queues,work-queue,replan-queue' %} aria-current="page"{% endif %}>Work queues</a>
+          <a href="{% url 'system-status' %}"{% if request.resolver_match.url_name == 'system-status' %} aria-current="page"{% endif %}>System</a>
         </nav>
-        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>
       {% endif %}
+      <div class="header-actions">
+        <button type="button" id="theme-toggle" class="quiet" aria-label="Switch color theme">Theme: Auto</button>
+        {% if user.is_authenticated %}
+          <span class="operator-pill">{{ user.get_username }}</span>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>
+        {% endif %}
+      </div>
     </div>
   </header>
   <main id="content" tabindex="-1">
