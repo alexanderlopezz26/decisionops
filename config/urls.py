@@ -1,4 +1,4 @@
-from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.auth.views import LogoutView
 from django.urls import path
 
 from operations import views
@@ -6,9 +6,13 @@ from operations import views
 urlpatterns = [
     path("healthz/", views.healthz, name="healthz"),
     path("system/", views.system_status, name="system-status"),
+    path("setup/", views.initial_setup, name="initial-setup"),
+    path("users/", views.user_management, name="user-management"),
+    path("users/<int:pk>/actions/", views.user_action, name="user-action"),
+    path("account/", views.account_security, name="account-security"),
     path("remote-auth/", views.remote_auth, name="remote-auth"),
     path("remote-auth/logout/", views.remote_auth_logout, name="remote-auth-logout"),
-    path("login/", LoginView.as_view(), name="login"),
+    path("login/", views.WorkspaceLoginView.as_view(), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", views.backlog, name="backlog"),
     path("imports/", views.imports, name="imports"),

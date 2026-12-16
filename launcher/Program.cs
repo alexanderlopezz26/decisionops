@@ -236,6 +236,7 @@ namespace DecisionOps.Launcher
                 ModernMenuEntry.Separator(),
                 ModernMenuEntry.Action("Application & PostgreSQL Status...", "\uE9D2", delegate { invoked++; }, false, false),
                 ModernMenuEntry.Action("PostgreSQL 18.7+ Profiles...", "\uE968", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action("User Accounts & Admin...", "\uE77B", delegate { invoked++; }, false, false),
                 ModernMenuEntry.Action("Remote Access (Cloudflare)...", "\uE774", delegate { invoked++; }, false, false),
                 ModernMenuEntry.Action("System Diagnostics...", "\uE9D9", delegate { invoked++; }, false, false),
                 ModernMenuEntry.Separator(),
@@ -633,6 +634,7 @@ namespace DecisionOps.Launcher
                 ModernMenuEntry.Separator(),
                 ModernMenuEntry.Action("Application & PostgreSQL Status...", "\uE9D2", delegate { ShowHealthDialog(); }, false, false),
                 ModernMenuEntry.Action("PostgreSQL 18.7+ Profiles...", "\uE968", delegate { OpenProfilesDialog(); }, false, false),
+                ModernMenuEntry.Action("User Accounts & Admin...", "\uE77B", delegate { OpenUserAccountsDialog(); }, false, false),
                 ModernMenuEntry.Action("Remote Access (Cloudflare)...", "\uE774", delegate { OpenRemoteAccessDialog(); }, false, false),
                 ModernMenuEntry.Action("System Diagnostics...", "\uE9D9", delegate { ShowDiagnosticsDialog(); }, false, false),
                 ModernMenuEntry.Separator(),
@@ -919,6 +921,14 @@ namespace DecisionOps.Launcher
         private void OpenRemoteAccessDialog()
         {
             using (var form = new RemoteAccessForm(this))
+            {
+                form.ShowDialog(_mainWindow);
+            }
+        }
+
+        private void OpenUserAccountsDialog()
+        {
+            using (var form = new UserAccountsForm(this))
             {
                 form.ShowDialog(_mainWindow);
             }
@@ -1323,6 +1333,143 @@ namespace DecisionOps.Launcher
             layout.SetColumnSpan(_statusLabel, 2);
 
             Controls.Add(layout);
+        }
+    }
+
+    internal sealed class UserAccountsForm : Form
+    {
+        private readonly DecisionOpsAppContext _ctx;
+        private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private readonly ListBox _usersList = new ListBox { Dock = DockStyle.Fill, Height = 105 };
+        private readonly TextBox _userBox = new TextBox();
+        private readonly TextBox _emailBox = new TextBox();
+        private readonly TextBox _passBox = new TextBox { UseSystemPasswordChar = true };
+        private readonly ComboBox _roleBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly CheckBox _resetCheck = new CheckBox { Text = "Reset password if username already exists", AutoSize = true };
+        private readonly Label _statusLabel = new Label { AutoSize = true };
+
+        public UserAccountsForm(DecisionOpsAppContext ctx)
+        {
+            _ctx = ctx;
+            Text = "DecisionOps User Accounts & Admin Recovery";
+            Width = 540;
+            Height = 490;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Padding = new Padding(16);
+
+            _roleBox.Items.AddRange(new object[] { "admin", "operator" });
+            _roleBox.SelectedIndex = 0;
+
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 125));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            layout.Controls.Add(new Label { Text = "Existing Users:", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 0);
+            layout.Controls.Add(_usersList, 1, 0);
+
+            AddRow(layout, 1, "Username:", _userBox);
+            AddRow(layout, 2, "Email (opt):", _emailBox);
+            AddRow(layout, 3, "Role:", _roleBox);
+            AddRow(layout, 4, "Password:", _passBox);
+            layout.Controls.Add(_resetCheck, 1, 5);
+
+            var btnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+            var createBtn = new Button { Text = "Create / Update Account", Width = 185, Height = 34 };
+            var refreshBtn = new Button { Text = "Refresh", Width = 95, Height = 34 };
+            var closeBtn = new Button { Text = "Close", Width = 90, Height = 34 };
+
+            createBtn.Click += delegate
+            {
+                var payload = new Dictionary<string, object>
+                {
+                    { "username", _userBox.Text.Trim() },
+                    { "email", _emailBox.Text.Trim() },
+                    { "role", Convert.ToString(_roleBox.SelectedItem) },
+                    { "password", _passBox.Text },
+                    { "reset_existing", _resetCheck.Checked }
+                };
+                int code;
+                string res = _ctx.InvokeBridge("--create-user-json", _json.Serialize(payload), out code);
+                try
+                {
+                    var parsed = _json.Deserialize<Dictionary<string, object>>(res);
+                    if (parsed.ContainsKey("ok") && Convert.ToBoolean(parsed["ok"]))
+                    {
+                        _statusLabel.Text = "Account saved (" + parsed["action"] + "): " + parsed["username"];
+                        _passBox.Text = "";
+                        LoadUsers();
+                    }
+                    else
+                    {
+                        _statusLabel.Text = parsed.ContainsKey("error") ? Convert.ToString(parsed["error"]) : res;
+                    }
+                }
+                catch
+                {
+                    _statusLabel.Text = string.IsNullOrEmpty(res) ? "Could not reach DecisionOps user bridge." : res;
+                }
+            };
+            refreshBtn.Click += delegate { LoadUsers(); };
+            closeBtn.Click += delegate { Close(); };
+
+            btnRow.Controls.Add(createBtn);
+            btnRow.Controls.Add(refreshBtn);
+            btnRow.Controls.Add(closeBtn);
+            layout.Controls.Add(btnRow, 0, 6);
+            layout.SetColumnSpan(btnRow, 2);
+
+            _statusLabel.MaximumSize = new Size(480, 0);
+            _statusLabel.Text = "Passwords are validated by Django security policies and stored hashed in PostgreSQL.";
+            layout.Controls.Add(_statusLabel, 0, 7);
+            layout.SetColumnSpan(_statusLabel, 2);
+
+            Controls.Add(layout);
+            LoadUsers();
+        }
+
+        private void LoadUsers()
+        {
+            _usersList.Items.Clear();
+            int code;
+            string res = _ctx.InvokeBridge("--list-users", null, out code);
+            try
+            {
+                var parsed = _json.Deserialize<Dictionary<string, object>>(res);
+                if (parsed.ContainsKey("ok") && Convert.ToBoolean(parsed["ok"]))
+                {
+                    var users = parsed["users"] as System.Collections.ArrayList;
+                    if (users != null)
+                    {
+                        foreach (Dictionary<string, object> u in users)
+                        {
+                            string active = Convert.ToBoolean(u["is_active"]) ? "Active" : "Disabled";
+                            _usersList.Items.Add(string.Format("{0}  [{1} / {2}]", u["username"], u["role"], active));
+                        }
+                    }
+                    if (_usersList.Items.Count == 0)
+                    {
+                        _usersList.Items.Add("(No accounts yet — create an initial Administrator below or via /setup/)");
+                    }
+                }
+                else
+                {
+                    _statusLabel.Text = parsed.ContainsKey("error") ? Convert.ToString(parsed["error"]) : res;
+                }
+            }
+            catch
+            {
+                _statusLabel.Text = "Could not load users. Verify PostgreSQL 18.7+ connection first.";
+            }
+        }
+
+        private static void AddRow(TableLayoutPanel panel, int row, string label, Control control)
+        {
+            control.Dock = DockStyle.Fill;
+            panel.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
+            panel.Controls.Add(control, 1, row);
         }
     }
 

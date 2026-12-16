@@ -3,7 +3,11 @@ import json
 from functools import wraps
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model, login as auth_login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError, connection
 from django.db.models import Count, F, Q, Sum
@@ -14,9 +18,29 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
+from .accounts import (
+    bootstrap_initial_admin,
+    change_user_role,
+    create_workspace_user,
+    has_any_users,
+    is_workspace_admin,
+    reset_user_password,
+    toggle_user_active,
+)
 from .cluster import MINIMUM_POSTGRESQL, is_supported_pg_version
 from .day_planning import OPTIMIZED, day_plans, snapshot_cases
-from .forms import BacklogForm, DayCapacityForm, ImportForm, PublishQueueForm, ReplanForm, SimulationForm, WorkItemForm
+from .forms import (
+    AdminPasswordResetForm,
+    BacklogForm,
+    CreateUserForm,
+    DayCapacityForm,
+    ImportForm,
+    InitialSetupForm,
+    PublishQueueForm,
+    ReplanForm,
+    SimulationForm,
+    WorkItemForm,
+)
 from .ingestion import ImportError, import_csv
 from .middleware import (
     REMOTE_COOKIE_NAME,
@@ -599,3 +623,140 @@ def remote_auth_logout(request):
     response = HttpResponseRedirect(reverse("remote-auth"))
     response.delete_cookie(REMOTE_COOKIE_NAME)
     return response
+
+
+class WorkspaceLoginView(LoginView):
+    """Standard operator login that redirects to first-run admin setup when no users exist yet."""
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated and not has_any_users():
+            return redirect("initial-setup")
+        return super().dispatch(request, *args, **kwargs)
+
+
+@require_http_methods(["GET", "POST"])
+def initial_setup(request):
+    """One-time first-run wizard to create the initial Administrator when the workspace has no users."""
+    if has_any_users():
+        return redirect("backlog" if request.user.is_authenticated else "login")
+
+    form = InitialSetupForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            admin_user = bootstrap_initial_admin(
+                username=form.cleaned_data["username"],
+                password=form.cleaned_data["password"],
+                email=form.cleaned_data["email"],
+                full_name=form.cleaned_data["full_name"],
+            )
+        except ValidationError as exc:
+            form.add_error("password", exc)
+        except ValueError:
+            messages.info(request, "Initial setup was already completed. Please sign in.")
+            return redirect("login")
+        else:
+            auth_login(request, admin_user)
+            messages.success(request, f"Administrator account '{admin_user.username}' created. Welcome to DecisionOps.")
+            return redirect("backlog")
+    return render(request, "setup.html", {"form": form})
+
+
+ACCOUNT_EVENT_LABELS = {
+    "bootstrap_admin": "Initialized administrator",
+    "create_user": "Created user",
+    "toggle_user_active": "Changed account status",
+    "change_user_role": "Updated user role",
+    "reset_user_password": "Reset user password",
+    "change_own_password": "Changed own password",
+}
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def user_management(request):
+    """Administrator-only RBAC console to create and manage workspace accounts."""
+    if not is_workspace_admin(request.user):
+        raise PermissionDenied("Administrator privileges are required to manage users.")
+
+    form = CreateUserForm()
+    if request.method == "POST":
+        form = CreateUserForm(request.POST)
+        if form.is_valid():
+            try:
+                created = create_workspace_user(
+                    request.user,
+                    username=form.cleaned_data["username"],
+                    password=form.cleaned_data["password"],
+                    role=form.cleaned_data["role"],
+                    email=form.cleaned_data["email"],
+                    full_name=form.cleaned_data["full_name"],
+                )
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, f"Account '{created.username}' created successfully.")
+                return redirect("user-management")
+
+    User = get_user_model()
+    users = list(User.objects.order_by("-is_staff", "-is_superuser", "username"))
+    events = list(
+        AuditEvent.objects.filter(action__in=ACCOUNT_EVENT_LABELS.keys())
+        .select_related("actor")
+        .order_by("-pk")[:20]
+    )
+    target_names = dict(User.objects.filter(pk__in=[e.entity_id for e in events]).values_list("pk", "username"))
+    activity = [(e, ACCOUNT_EVENT_LABELS[e.action], target_names.get(e.entity_id, f"#{e.entity_id}")) for e in events]
+    return render(request, "users.html", {"form": form, "users": users, "activity": activity})
+
+
+@login_required
+@require_POST
+def user_action(request, pk):
+    """Administrator-only POST actions for activating/deactivating, role updates, and password resets."""
+    if not is_workspace_admin(request.user):
+        raise PermissionDenied("Administrator privileges are required to manage users.")
+
+    User = get_user_model()
+    target = get_object_or_404(User, pk=pk)
+    action = (request.POST.get("action") or "").strip()
+
+    try:
+        if action == "toggle_active":
+            updated = toggle_user_active(request.user, target)
+            state = "activated" if updated.is_active else "deactivated"
+            messages.success(request, f"Account '{updated.username}' {state}.")
+        elif action in {"make_admin", "make_operator"}:
+            role = "admin" if action == "make_admin" else "operator"
+            updated = change_user_role(request.user, target, role)
+            label = "Administrator" if role == "admin" else "Operator"
+            messages.success(request, f"Account '{updated.username}' updated to {label}.")
+        elif action == "reset_password":
+            reset_form = AdminPasswordResetForm(request.POST)
+            if not reset_form.is_valid():
+                err = " ".join(msg for errs in reset_form.errors.values() for msg in errs)
+                messages.error(request, err or "Invalid password reset input.")
+            else:
+                reset_user_password(request.user, target, reset_form.cleaned_data["new_password"])
+                messages.success(request, f"Password updated for '{target.username}'.")
+        else:
+            messages.error(request, "Unsupported user management action.")
+    except (ValueError, ValidationError) as exc:
+        messages.error(request, " ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc))
+    return redirect("user-management")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def account_security(request):
+    """Self-service account profile and password change for any authenticated user."""
+    form = PasswordChangeForm(request.user, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        updated_user = form.save()
+        update_session_auth_hash(request, updated_user)
+        AuditEvent.objects.create(actor=request.user, action="change_own_password", entity_id=request.user.pk)
+        messages.success(request, "Your password has been updated.")
+        return redirect("account-security")
+    return render(request, "account.html", {
+        "form": form,
+        "is_admin": is_workspace_admin(request.user),
+    })

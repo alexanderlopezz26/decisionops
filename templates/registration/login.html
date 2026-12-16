@@ -3,12 +3,15 @@
 {% block content %}
 <section class="panel sign-in">
   <h1>Sign in</h1>
-  <p class="lead">Sign in with your local operator account to manage backlog ingestion, policy simulations and operational queues.</p>
+  <p class="lead">Sign in with your workspace operator or administrator account to manage backlog ingestion, policy simulations and operational queues.</p>
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
     <input type="hidden" name="next" value="{{ next }}">
     <button>Sign in</button>
   </form>
+  <p class="auth-help">
+    Accounts are managed by workspace Administrators under <strong>Users</strong>. On a local desktop installation, you can also provision or recover an Administrator account from the DecisionOps system tray menu (<strong>User Accounts &amp; Admin</strong>).
+  </p>
 </section>
 {% endblock %}

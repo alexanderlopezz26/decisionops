@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}Initial Administrator Setup — DecisionOps{% endblock %}
+{% block content %}
+<section class="panel sign-in">
+  <h1>Create administrator account</h1>
+  <p class="lead">No operator accounts exist in this DecisionOps workspace yet. Create the first Administrator account to initialize access control. This setup screen locks automatically once completed.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Create administrator &amp; sign in</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block title %}User management — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>User management</h1>
+  <a class="button button-ghost" href="{% url 'account-security' %}">My account</a>
+</div>
+<p class="lead">Create and manage workspace Administrators and Operators. Passwords are validated against Django security rules and stored hashed. Every account change is recorded in the audit log.</p>
+
+<section class="panel">
+  <h2>Create new user</h2>
+  <form class="fields" method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Create account</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Workspace accounts ({{ users|length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Username</th>
+          <th scope="col">Name &amp; email</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col">Last sign-in (UTC)</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for member in users %}
+          <tr>
+            <th scope="row">
+              {{ member.username }}
+              {% if member.pk == user.pk %}<span class="badge badge-info">You</span>{% endif %}
+            </th>
+            <td>
+              {{ member.get_full_name|default:'—' }}
+              {% if member.email %}<span class="cell-sub">{{ member.email }}</span>{% endif %}
+            </td>
+            <td>
+              {% if member.is_staff or member.is_superuser %}
+                <span class="badge badge-info">Administrator</span>
+              {% else %}
+                <span class="badge">Operator</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if member.is_active %}
+                <span class="badge badge-ok">Active</span>
+              {% else %}
+                <span class="badge badge-danger">Disabled</span>
+              {% endif %}
+            </td>
+            <td>{% if member.last_login %}{{ member.last_login|date:'Y-m-d H:i' }}{% else %}Never{% endif %}</td>
+            <td>
+              <div class="queue-actions">
+                {% if member.pk != user.pk %}
+                  <form method="post" action="{% url 'user-action' member.pk %}">
+                    {% csrf_token %}
+                    {% if member.is_staff or member.is_superuser %}
+                      <button class="ghost" name="action" value="make_operator">Set Operator</button>
+                    {% else %}
+                      <button class="ghost" name="action" value="make_admin">Make Administrator</button>
+                    {% endif %}
+                  </form>
+                  <form method="post" action="{% url 'user-action' member.pk %}">
+                    {% csrf_token %}
+                    <button class="ghost" name="action" value="toggle_active">
+                      {% if member.is_active %}Deactivate{% else %}Activate{% endif %}
+                    </button>
+                  </form>
+                {% endif %}
+                <details>
+                  <summary>Reset password</summary>
+                  <form class="fields" method="post" action="{% url 'user-action' member.pk %}">
+                    {% csrf_token %}
+                    <p>
+                      <label for="npw-{{ member.pk }}">New password</label>
+                      <input id="npw-{{ member.pk }}" name="new_password" type="password" autocomplete="new-password" required>
+                    </p>
+                    <p>
+                      <label for="cpw-{{ member.pk }}">Confirm</label>
+                      <input id="cpw-{{ member.pk }}" name="confirm_password" type="password" autocomplete="new-password" required>
+                    </p>
+                    <button name="action" value="reset_password">Update password</button>
+                  </form>
+                </details>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Account audit trail</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Time (UTC)</th>
+          <th scope="col">Actor</th>
+          <th scope="col">Action</th>
+          <th scope="col">Target account</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event, label, target_name in activity %}
+          <tr>
+            <td>{{ event.timestamp|date:'Y-m-d H:i' }}</td>
+            <td>{{ event.actor.get_username|default:'Local CLI' }}</td>
+            <td>{{ label }}</td>
+            <td>{{ target_name }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="empty-state">No account audit events recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

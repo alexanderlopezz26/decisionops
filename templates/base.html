@@ -27,13 +27,16 @@
           <a href="{% url 'imports' %}"{% if request.resolver_match.url_name in 'imports,import-detail' %} aria-current="page"{% endif %}>Imports</a>
           <a href="{% url 'simulations' %}"{% if request.resolver_match.url_name in 'simulations,simulation-detail,day-planning' %} aria-current="page"{% endif %}>Simulations</a>
           <a href="{% url 'work-queues' %}"{% if request.resolver_match.url_name in 'work-queues,work-queue,replan-queue' %} aria-current="page"{% endif %}>Work queues</a>
+          {% if user.is_staff or user.is_superuser %}
+            <a href="{% url 'user-management' %}"{% if request.resolver_match.url_name == 'user-management' %} aria-current="page"{% endif %}>Users</a>
+          {% endif %}
           <a href="{% url 'system-status' %}"{% if request.resolver_match.url_name == 'system-status' %} aria-current="page"{% endif %}>System</a>
         </nav>
       {% endif %}
       <div class="header-actions">
         <button type="button" id="theme-toggle" class="quiet" aria-label="Switch color theme">Theme: Auto</button>
         {% if user.is_authenticated %}
-          <span class="operator-pill">{{ user.get_username }}</span>
+          <a class="operator-pill" href="{% url 'account-security' %}" title="Account &amp; password settings">{{ user.get_username }}</a>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>
         {% endif %}
       </div>

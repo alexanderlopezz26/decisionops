@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}My account — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>My account</h1>
+  {% if is_admin %}<a class="button button-ghost" href="{% url 'user-management' %}">Manage users</a>{% endif %}
+</div>
+<ul class="meta-bar" aria-label="Account summary">
+  <li><span class="meta-label">Username</span> {{ user.get_username }}</li>
+  <li><span class="meta-label">Role</span> {% if is_admin %}Administrator{% else %}Operator{% endif %}</li>
+  {% if user.email %}<li><span class="meta-label">Email</span> {{ user.email }}</li>{% endif %}
+</ul>
+
+<section class="panel sign-in">
+  <h2>Change password</h2>
+  <p class="lead">Enter your current password and choose a strong new password. Your active session remains signed in.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Update password</button>
+  </form>
+</section>
+{% endblock %}

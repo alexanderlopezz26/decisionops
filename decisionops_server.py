@@ -195,6 +195,72 @@ def _print_json(obj: dict) -> int:
     return 0
 
 
+def _handle_list_users(data_dir: Path) -> int:
+    try:
+        _apply_runtime_environment(data_dir)
+        import django
+        from django.contrib.auth import get_user_model
+
+        django.setup()
+        User = get_user_model()
+        rows = [
+            {
+                "id": u.pk,
+                "username": u.username,
+                "email": u.email,
+                "role": "admin" if (u.is_staff or u.is_superuser) else "operator",
+                "is_active": u.is_active,
+            }
+            for u in User.objects.order_by("-is_staff", "-is_superuser", "username")
+        ]
+        return _print_json({"ok": True, "users": rows})
+    except Exception as exc:
+        return _print_json({"ok": False, "error": str(exc), "users": []})
+
+
+def _handle_create_user(data_dir: Path, payload: dict) -> int:
+    try:
+        _apply_runtime_environment(data_dir)
+        import django
+        from django.contrib.auth import get_user_model
+        from django.core.exceptions import ValidationError
+
+        django.setup()
+        from operations.accounts import create_workspace_user, reset_user_password
+
+        username = str(payload.get("username") or "").strip()
+        password = str(payload.get("password") or "")
+        role = str(payload.get("role") or "admin").strip().lower()
+        email = str(payload.get("email") or "").strip()
+        full_name = str(payload.get("full_name") or "").strip()
+        reset_existing = bool(payload.get("reset_existing", False))
+
+        User = get_user_model()
+        existing = User.objects.filter(username__iexact=username).first()
+        if existing and reset_existing:
+            reset_user_password(None, existing, password)
+            return _print_json({"ok": True, "action": "password_reset", "username": existing.username})
+
+        created = create_workspace_user(
+            None,
+            username=username,
+            password=password,
+            role=role if role in {"admin", "operator"} else "operator",
+            email=email,
+            full_name=full_name,
+        )
+        return _print_json({
+            "ok": True,
+            "action": "created",
+            "username": created.username,
+            "role": "admin" if created.is_staff else "operator",
+        })
+    except ValidationError as exc:
+        return _print_json({"ok": False, "error": " ".join(exc.messages)})
+    except Exception as exc:
+        return _print_json({"ok": False, "error": str(exc)})
+
+
 def _run_diagnostics(data_dir: Path) -> dict:
     layout = ensure_data_layout(data_dir)
     pg_info = detect_local_postgres(layout["root"])
@@ -251,11 +317,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--remote-save-config-json", action="store_true")
     parser.add_argument("--remote-clear-config", action="store_true")
     parser.add_argument("--discover-cloudflared", action="store_true")
+    parser.add_argument("--list-users", action="store_true")
+    parser.add_argument("--create-user-json", action="store_true")
 
     args = parser.parse_args(argv)
     data_dir = get_data_dir(args.data_dir)
     ensure_data_layout(data_dir)
     profiles_path = data_dir / "config" / "postgres-profiles.dpapi"
+
+    if args.list_users:
+        return _handle_list_users(data_dir)
+    if args.create_user_json:
+        payload = json.loads(sys.stdin.read() or "{}")
+        return _handle_create_user(data_dir, payload)
 
     if args.diagnostics_json:
         return _print_json(_run_diagnostics(data_dir))

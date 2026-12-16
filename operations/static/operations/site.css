@@ -258,10 +258,22 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .operator-pill {
   font-size: 0.82rem;
   color: var(--header-muted);
+  text-decoration: none;
   padding: 0.28rem 0.65rem;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.operator-pill:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+}
+.auth-help {
+  margin: 1rem 0 0;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.83rem;
+  color: var(--ink-muted);
 }
 
 .quiet {
