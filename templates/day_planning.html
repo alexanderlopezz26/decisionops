@@ -68,7 +68,7 @@
     {% endif %}
     <div class="table-wrap">
       <table>
-        <thead><tr><th scope="col">Case</th><th scope="col">Impact</th><th scope="col">Minutes</th><th scope="col">Finish (UTC)</th><th scope="col">Timeline</th></tr></thead>
+        <thead><tr><th scope="col">Case</th><th scope="col">Impact</th><th scope="col">Minutes</th><th scope="col">Finish (UTC)</th><th scope="col">Why selected</th><th scope="col">Timeline</th></tr></thead>
         <tbody>
           {% for row in timeline %}{% with item=row.item %}
             <tr>
@@ -79,6 +79,7 @@
                 {{ item.completed_at|date:'Y-m-d H:i' }}
                 <span class="badge {% if row.on_time %}badge-ok{% else %}badge-danger{% endif %}">{% if row.on_time %}On time{% else %}Late{% endif %}</span>
               </td>
+              <td>{% if row.explanation %}{{ row.explanation.reason }}{% else %}—{% endif %}</td>
               <td>
                 <svg class="day-timeline" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
                   <rect width="1000" height="24" class="timeline-track"/>
@@ -87,7 +88,7 @@
               </td>
             </tr>
           {% endwith %}{% empty %}
-            <tr><td colspan="5" class="empty-state">{% if selected.key == 'protect-deadlines' %}No case can finish by its deadline within this budget.{% else %}No positive-impact case fits this budget.{% endif %}</td></tr>
+            <tr><td colspan="6" class="empty-state">{% if selected.key == 'protect-deadlines' %}No case can finish by its deadline within this budget.{% else %}No positive-impact case fits this budget.{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -103,5 +104,76 @@
       <p class="lead">Save a new simulation at the alternative capacity to publish its selection.</p>
     {% endif %}
   </section>
+  {% if risk %}
+    <section class="panel">
+      <div class="heading">
+        <h2>Execution risk &amp; capacity sensitivity</h2>
+        <span class="badge {% if risk.risk_level == 'low' %}badge-ok{% elif risk.risk_level == 'moderate' %}badge-warn{% else %}badge-danger{% endif %}">
+          {% if risk.risk_level == 'low' %}Low risk{% elif risk.risk_level == 'moderate' %}Moderate risk{% else %}High risk{% endif %}
+        </span>
+      </div>
+      <p class="lead">
+        Deterministic Monte Carlo stress test ({{ risk.trials }} runs, seed {{ risk.seed }})
+        {% if risk.calibrated_from_history %}
+          calibrated from {{ risk.history_samples }} completed work items.
+        {% else %}
+          using default ±20% effort uncertainty (no completed execution history yet).
+        {% endif %}
+      </p>
+      <ul class="meta-bar" aria-label="Execution risk summary">
+        <li><span class="meta-label">Fits budget probability</span> <strong>{{ risk.plan_completion_prob_pct }}%</strong></li>
+        <li><span class="meta-label">P50 / P90 / P95 effort</span> {{ risk.p50_minutes }} / {{ risk.p90_minutes }} / {{ risk.p95_minutes }} min</li>
+        <li><span class="meta-label">Expected on-time (P10 worst)</span> {{ risk.expected_on_time }} ({{ risk.p10_on_time }})</li>
+      </ul>
+      {% if risk.category_notes %}
+        <p class="cell-sub">Historical actual/planned ratios: {% for c in risk.category_notes %}{{ c.category }} {{ c.mean_ratio }}x (n={{ c.samples }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+      {% endif %}
+      {% if sensitivity %}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Capacity</th><th scope="col">Delta</th><th scope="col">Impact</th><th scope="col">Cases</th><th scope="col">On time</th><th scope="col">Utilization</th><th scope="col">Marginal impact / min</th></tr></thead>
+            <tbody>
+              {% for pt in sensitivity %}
+                <tr>
+                  <th scope="row">{{ pt.capacity }} min{% if pt.is_base %} <span class="badge badge-info">Current</span>{% endif %}</th>
+                  <td>{% if pt.delta_pct > 0 %}+{% endif %}{{ pt.delta_pct }}%</td>
+                  <td><strong>{{ pt.impact }}</strong></td>
+                  <td>{{ pt.cases }}</td>
+                  <td>{{ pt.on_time }}</td>
+                  <td>{{ pt.utilization_pct }}%</td>
+                  <td>{% if pt.marginal_impact_per_min is not None %}{{ pt.marginal_impact_per_min }} pts/min{% else %}—{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if explanation and explanation.excluded_notes %}
+    <section class="panel">
+      <div class="heading">
+        <h2>Why top cases were excluded (Counterfactuals)</h2>
+        <span class="badge badge-info">{{ explanation.excluded_total }} excluded total</span>
+      </div>
+      <p class="lead">Showing the highest-impact cases not selected in {{ selected.strategy }}, the exact solver constraint that excluded them, and what would change the decision.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Case</th><th scope="col">Impact</th><th scope="col">Effort</th><th scope="col">Reason</th><th scope="col">What would include it</th></tr></thead>
+          <tbody>
+            {% for ex in explanation.excluded_notes %}
+              <tr>
+                <th scope="row">{{ ex.external_id }} <span class="cell-sub">{{ ex.category }}</span></th>
+                <td><strong>{{ ex.impact }}</strong></td>
+                <td>{{ ex.effort }} min</td>
+                <td>{{ ex.reason }}</td>
+                <td>{{ ex.counterfactual }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
 {% endif %}
 {% endblock %}

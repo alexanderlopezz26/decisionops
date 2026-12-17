@@ -400,6 +400,8 @@ h2 {
 .badge {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
   padding: 0.16rem 0.55rem;
   border-radius: 999px;
   font-size: 0.78rem;
@@ -496,6 +498,8 @@ thead th {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .cell-sub {

@@ -27,7 +27,15 @@ FIFO = Policy("fifo", 1, MappingProxyType({}))
 WEIGHTED = Policy("weighted", 1, MappingProxyType({
     "urgency": 0.40, "impact": 0.30, "age": 0.20, "effort_efficiency": 0.10,
 }))
-POLICIES = (FIFO, WEIGHTED)
+SLA_AWARE = Policy("sla_aware", 1, MappingProxyType({
+    "sla_rescue": 0.55, "impact": 0.20, "value_density": 0.15, "age": 0.10,
+}))
+POLICIES = (FIFO, WEIGHTED, SLA_AWARE)
+POLICY_LABELS = {
+    "fifo": "FIFO",
+    "weighted": "Weighted",
+    "sla_aware": "SLA-Aware",
+}
 
 
 @dataclass(frozen=True)
@@ -55,12 +63,26 @@ def _bounded_ratio(value, limit):
     return min(1.0, max(0.0, value / limit))
 
 
+def case_sla_status(case, as_of):
+    """Classify a case's SLA rescue feasibility at reference time."""
+    slack_minutes = (case.due_at - as_of).total_seconds() / 60 - case.effort
+    if slack_minutes < 0:
+        return "breached", round(slack_minutes, 1)
+    if slack_minutes <= 24 * 60:
+        return "at_risk", round(slack_minutes, 1)
+    return "on_track", round(slack_minutes, 1)
+
+
 def _contributions(case, as_of, weights):
     hours_until_due = (case.due_at - as_of).total_seconds() / 3600
+    slack_hours = hours_until_due - (case.effort / 60)
     wait_days = (as_of - case.created_at).total_seconds() / 86400
+    sla_rescue = 0.0 if slack_hours < 0 else 0.50 + 0.50 * (1.0 - _bounded_ratio(slack_hours, 168))
     normalized = {
         "urgency": 1 - _bounded_ratio(hours_until_due, 168),
+        "sla_rescue": sla_rescue,
         "impact": case.impact / 100,
+        "value_density": _bounded_ratio(case.impact / case.effort, 2.0),
         "age": _bounded_ratio(wait_days, 30),
         "effort_efficiency": 1 - _bounded_ratio(case.effort - 15, 105),
     }

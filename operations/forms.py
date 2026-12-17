@@ -60,7 +60,7 @@ class ReplanForm(forms.Form):
 
 
 class PublishQueueForm(forms.Form):
-    policy = forms.ChoiceField(choices=[("fifo", "FIFO"), ("weighted", "Weighted")])
+    policy = forms.ChoiceField(choices=[("fifo", "FIFO"), ("weighted", "Weighted"), ("sla_aware", "SLA-Aware")])
     day = forms.IntegerField(min_value=1, max_value=30)
 
 

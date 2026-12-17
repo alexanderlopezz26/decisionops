@@ -21,7 +21,7 @@
         <tr>
           <th scope="col">Metric</th>
           {% for execution in runs %}
-            <th scope="col">{% if execution.policy.name == 'fifo' %}FIFO{% else %}Weighted{% endif %} v{{ execution.policy.version }}</th>
+            <th scope="col">{% if execution.policy.name == 'fifo' %}FIFO{% elif execution.policy.name == 'sla_aware' %}SLA-Aware{% else %}Weighted{% endif %} v{{ execution.policy.version }}</th>
           {% endfor %}
         </tr>
       </thead>
@@ -45,6 +45,7 @@
   <nav class="policies" aria-label="Ranking policy">
     <a href="?policy=fifo" {% if run.policy.name == 'fifo' %}aria-current="page"{% endif %}>FIFO</a>
     <a href="?policy=weighted" {% if run.policy.name == 'weighted' %}aria-current="page"{% endif %}>Weighted</a>
+    <a href="?policy=sla_aware" {% if run.policy.name == 'sla_aware' %}aria-current="page"{% endif %}>SLA-Aware</a>
   </nav>
   <form class="fields publish-queue" method="post" action="{% url 'publish-queue' comparison.pk %}">
     {% csrf_token %}
@@ -87,6 +88,13 @@
               {% endif %}
             </td>
             <td>
+              {% if item.sla_state == 'breached' %}
+                <span class="badge badge-danger">Breached</span>
+              {% elif item.sla_state == 'at_risk' %}
+                <span class="badge badge-warn">At risk</span>
+              {% else %}
+                <span class="badge badge-ok">On track</span>
+              {% endif %}
               {% if item.contributions %}
                 <details>
                   <summary>Score {{ item.score|floatformat:3 }}</summary>

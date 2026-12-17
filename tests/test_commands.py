@@ -24,8 +24,8 @@ def test_evaluation_covers_all_pairs():
     call_command("evaluate_policies", stdout=output)
     output.seek(0)
     rows = list(csv.DictReader(output))
-    assert len(rows) == 18
-    assert len({(row["scenario"], row["seed"], row["policy"]) for row in rows}) == 18
+    assert len(rows) == 27
+    assert len({(row["scenario"], row["seed"], row["policy"]) for row in rows}) == 27
     assert all(0 <= float(row["utilization_pct"]) <= 100 for row in rows)
 
 

@@ -39,4 +39,20 @@ One run used Windows AMD64, CPython 3.15.2 and Django 6.1.3. The matrix containe
 | Maximum Impact | 90.702 | 96.351 | 102.011 |
 | Protect Deadlines | 94.409 | **101.337** | **102.121** |
 
-Both budgets passed. The authenticated fixture uses wider windows than the open-ties solver profile, so the difference between the two tables does not estimate request overhead. Results characterize the local serial workloads. Network, live browser, PostgreSQL and concurrent users remain outside this measurement. Recheck under the supported backend, or after a workload change, before expanding the limit. No new pruning or memoization was adopted.
+Both budgets passed. The authenticated fixture uses wider windows than the open-ties solver profile, so the difference between the two tables does not estimate request overhead. Results characterize the local serial workloads. Network, live browser, PostgreSQL and concurrent users remain outside this measurement. Recheck under the supported backend, or after a workload change, before expanding the limit. No new pruning or memoization was adopted in `0.3.0-rc.4`.
+
+## Branch-and-Bound Optimization Update (2026-12-16)
+
+In the current release, [multi_window.py](../operations/multi_window.py) replaces exhaustive DFS with exact Branch-and-Bound pruning using precomputed suffix upper bounds (max additional count + fractional knapsack impact bound) and lower bounds on required minutes for deterministic tie-breaking. Exactness was verified against the independent permutation oracle in [test_multi_window.py](../tests/test_multi_window.py), and the supported limits were raised from **8 cases × 3 windows** to **12 cases × 4 windows**.
+
+| Scenario and objective (Branch-and-Bound) | Cases / Windows | p50 ms | p95 ms | Max ms |
+| --- | ---: | ---: | ---: | ---: |
+| Open ties · maximum-impact | 12 / 4 | 0.14 | 0.24 | 0.24 |
+| Open ties · protect-deadlines | 12 / 4 | 0.14 | 0.15 | 0.15 |
+| Tight capacity · maximum-impact | 12 / 3 | 0.28 | 0.48 | 0.48 |
+| Tight capacity · maximum-impact | 12 / 4 | 0.16 | 0.17 | 0.17 |
+| Deadline wall · maximum-impact | 8 / 3 | 0.07 | 0.10 | 0.10 |
+| Deadline wall · protect-deadlines | 8 / 3 | 0.05 | 0.39 | 0.39 |
+| Indivisible no-fit · maximum-impact | 8 / 3 | 0.03 | 0.04 | 0.04 |
+
+Worst-case solver p95 dropped from **96.582 ms** (8 cases × 3 windows) to **0.48 ms** (12 cases × 3 windows) — a **>200× speedup** while expanding capacity to 12 cases and 4 gaps.
