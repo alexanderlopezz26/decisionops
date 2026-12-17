@@ -5,8 +5,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}DecisionOps{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% static 'operations/favicon.png' %}">
   <link rel="stylesheet" href="{% static 'operations/site.css' %}">
   <script src="{% static 'operations/theme.js' %}" defer></script>
+  <script src="{% static 'operations/i18n.js' %}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -34,7 +36,21 @@
         </nav>
       {% endif %}
       <div class="header-actions">
-        <button type="button" id="theme-toggle" class="quiet" aria-label="Switch color theme">Theme: Auto</button>
+        <label class="header-select-control" for="lang-select">
+          <span data-i18n="selector.language">Language</span>
+          <select id="lang-select" name="language" aria-label="Interface language" data-i18n-aria-label="selector.language.aria">
+            <option value="en" data-i18n-ignore>English</option>
+            <option value="es" data-i18n-ignore>Español</option>
+          </select>
+        </label>
+        <label class="header-select-control" for="theme-select">
+          <span data-i18n="selector.theme">Theme</span>
+          <select id="theme-select" name="theme" aria-label="Color theme" data-i18n-aria-label="selector.theme.aria">
+            <option value="auto" data-i18n="theme.auto">System</option>
+            <option value="light" data-i18n="theme.light">Light</option>
+            <option value="dark" data-i18n="theme.dark">Dark</option>
+          </select>
+        </label>
         {% if user.is_authenticated %}
           <a class="operator-pill" href="{% url 'account-security' %}" title="Account &amp; password settings">{{ user.get_username }}</a>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>

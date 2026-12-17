@@ -1,7 +1,6 @@
 (function () {
   var STORAGE_KEY = "decisionops-theme";
   var MODES = ["auto", "light", "dark"];
-  var LABELS = { auto: "Theme: Auto", light: "Theme: Light", dark: "Theme: Dark" };
 
   function applyTheme(mode) {
     var root = document.documentElement;
@@ -11,10 +10,9 @@
       root.removeAttribute("data-theme");
       mode = "auto";
     }
-    var btn = document.getElementById("theme-toggle");
-    if (btn) {
-      btn.textContent = LABELS[mode];
-      btn.setAttribute("data-mode", mode);
+    var select = document.getElementById("theme-select");
+    if (select && select.value !== mode) {
+      select.value = mode;
     }
   }
 
@@ -31,11 +29,11 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     applyTheme(readStored());
-    var btn = document.getElementById("theme-toggle");
-    if (!btn) return;
-    btn.addEventListener("click", function () {
-      var current = readStored();
-      var next = MODES[(MODES.indexOf(current) + 1) % MODES.length];
+    var select = document.getElementById("theme-select");
+    if (!select) return;
+    select.value = readStored();
+    select.addEventListener("change", function () {
+      var next = MODES.indexOf(select.value) >= 0 ? select.value : "auto";
       try {
         window.localStorage.setItem(STORAGE_KEY, next);
       } catch (e) {}
