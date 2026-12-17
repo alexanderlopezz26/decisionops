@@ -203,13 +203,14 @@ def _run_server(args) -> int:
 
     try:
         from django.db import connections
+        has_db_config = bool(os.environ.get("PGPASSWORD"))
         wait_for_database_ready(
             layout["root"],
             lambda: connections["default"].ensure_connection(),
             host=os.environ.get("PGHOST", "127.0.0.1"),
             port=os.environ.get("PGPORT", "5433"),
-            max_attempts=6,
-            base_delay=0.5,
+            max_attempts=5 if has_db_config else 1,
+            base_delay=0.4,
         )
         call_command("migrate", "--noinput", verbosity=0)
     except Exception as exc:
