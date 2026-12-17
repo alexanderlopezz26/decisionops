@@ -376,14 +376,27 @@ def ensure_local_pg187_running(host: str, port: str | int, data_dir: Path | None
         pg_data = pg_root / "data"
         if pg_ctl.is_file() and (pg_data / "PG_VERSION").is_file():
             log_path = pg_root / "pg187.log"
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
             try:
+                # Detach stdio pipes completely so postgres.exe never blocks pg_ctl or subprocess.run.
                 proc = subprocess.run(
-                    [str(pg_ctl), "-D", str(pg_data), "-l", str(log_path), "-w", "start"],
-                    capture_output=True, text=True, timeout=20, check=False,
+                    [str(pg_ctl), "-D", str(pg_data), "-l", str(log_path), "-w", "-t", "20", "start"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    timeout=25,
+                    check=False,
                     creationflags=creationflags,
                 )
-                return proc.returncode == 0
+                if proc.returncode == 0:
+                    return True
+                # Verify TCP port directly in case pg_ctl reported already-starting/running.
+                try:
+                    with socket.create_connection(("127.0.0.1", int(port)), timeout=2.0):
+                        return True
+                except OSError:
+                    return False
             except (OSError, subprocess.SubprocessError):
                 return False
     return False

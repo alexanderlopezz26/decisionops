@@ -18,6 +18,8 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
+from datetime import datetime
+
 from .accounts import (
     bootstrap_initial_admin,
     change_user_role,
@@ -27,8 +29,15 @@ from .accounts import (
     reset_user_password,
     toggle_user_active,
 )
+from .analytics import (
+    capacity_sensitivity,
+    explain_day_plan,
+    historical_effort_calibration,
+    simulate_plan_risk,
+)
 from .cluster import MINIMUM_POSTGRESQL, is_supported_pg_version
 from .day_planning import OPTIMIZED, day_plans, snapshot_cases
+from .decision import POLICY_LABELS, CaseInput, case_sla_status
 from .forms import (
     AdminPasswordResetForm,
     BacklogForm,
@@ -139,8 +148,19 @@ def _get_run(comparison, key):
 
 def _items(comparison, items):
     for item in items:
-        yield {"external_id": item.external_id, **comparison.input_snapshot[item.external_id],
+        row = comparison.input_snapshot[item.external_id]
+        case = CaseInput(
+            item.external_id,
+            row["category"],
+            datetime.fromisoformat(row["created_at"]),
+            datetime.fromisoformat(row["due_at"]),
+            row["impact"],
+            row["estimated_effort_minutes"],
+        )
+        sla_state, slack_minutes = case_sla_status(case, comparison.as_of)
+        yield {"external_id": item.external_id, **row,
                "rank": item.rank, "score": item.score, "contributions": item.contributions,
+               "sla_state": sla_state, "slack_minutes": slack_minutes,
                "selected": item.completed_at is not None, "day": item.day, "completed_at": item.completed_at}
 
 
@@ -198,6 +218,7 @@ def simulation_detail(request, pk):
     page = _page(run.items.all(), request)
     metrics = [(label, *(execution.metrics.get(key) for execution in runs)) for key, label in METRIC_LABELS.items()]
     return render(request, "simulation_detail.html", {"comparison": comparison, "runs": runs, "run": run,
+                  "policy_labels": POLICY_LABELS,
                   "metrics": metrics, "page_obj": page, "items": _items(comparison, page),
                   "published_queues": comparison.work_queues.select_related("policy").order_by("day")})
 
@@ -240,6 +261,15 @@ def day_planning(request, pk):
     page = _page(selected.selected, request) if selected else None
     impact_change = scenarios[1]["plans"][2].impact - scenarios[0]["plans"][2].impact if len(scenarios) == 2 else None
     baseline_only = len(scenarios) == 1 and (not form.is_bound or not form.errors)
+    explanation = None
+    sensitivity = []
+    risk = None
+    if scenarios and selected:
+        selected_cap = scenarios[-1]["capacity"]
+        explanation = explain_day_plan(cases, selected, comparison.as_of, selected_cap)
+        sensitivity = capacity_sensitivity(cases, comparison.as_of, selected_cap, objective)
+        risk = simulate_plan_risk(selected, comparison.as_of, selected_cap,
+                                  calibration=historical_effort_calibration())
     timeline = []
     for item in page or ():
         case = item.ranked.case
@@ -247,12 +277,14 @@ def day_planning(request, pk):
         capacity = scenarios[-1]["capacity"]
         timeline.append({"item": item, "start": (finish - case.effort) * 1000 // capacity,
                          "width": max(1, case.effort * 1000 // capacity),
-                         "on_time": item.completed_at <= case.due_at})
+                         "on_time": item.completed_at <= case.due_at,
+                         "explanation": explanation["selected_notes"].get(case.external_id) if explanation else None})
     return render(request, "day_planning.html", {"comparison": comparison, "form": form,
                   "scenarios": scenarios, "selected_capacity": scenarios[-1]["capacity"] if scenarios else None,
                   "impact_change": impact_change,
                   "impact_max": impact_max, "on_time_max": on_time_max,
                   "selected": selected, "can_publish": baseline_only and selected and selected.selected,
+                  "explanation": explanation, "sensitivity": sensitivity, "risk": risk,
                   "timeline": timeline,
                   "page_obj": page, "limit_message": limit_message})
 
@@ -495,6 +527,66 @@ def api_results(request, pk):
 def api_export(request, pk):
     comparison = _get_comparison(pk)
     return _export(comparison, _get_run(comparison, request.GET.get("policy", "weighted")))
+
+
+@api_access
+@require_GET
+def api_day_plan(request, pk):
+    comparison = get_object_or_404(SimulationComparison, pk=pk)
+    objective = request.GET.get("objective", "maximum-impact")
+    if objective not in OPTIMIZED:
+        return JsonResponse({"error": "Select a supported objective (maximum-impact or protect-deadlines)."}, status=400)
+    raw_cap = request.GET.get("capacity")
+    if raw_cap is None:
+        capacity = comparison.daily_capacity
+    else:
+        try:
+            capacity = int(raw_cap)
+        except ValueError:
+            return JsonResponse({"error": "Capacity must be an integer between 0 and 1,440."}, status=400)
+    try:
+        cases = snapshot_cases(comparison.input_snapshot)
+        plans = day_plans(cases, comparison.as_of, capacity)
+    except ValueError as error:
+        return JsonResponse({"error": str(error)}, status=400)
+
+    selected = next(p for p in plans if p.key == objective)
+    explanation = explain_day_plan(cases, selected, comparison.as_of, capacity)
+    sensitivity = capacity_sensitivity(cases, comparison.as_of, capacity, objective)
+    risk = simulate_plan_risk(selected, comparison.as_of, capacity, calibration=historical_effort_calibration())
+    return JsonResponse({
+        "comparison_id": comparison.pk,
+        "as_of": comparison.as_of,
+        "capacity": capacity,
+        "objective": objective,
+        "plans": [
+            {
+                "key": p.key,
+                "strategy": p.strategy,
+                "impact": p.impact,
+                "minutes": p.minutes,
+                "on_time": p.on_time,
+                "cases": len(p.selected),
+            }
+            for p in plans
+        ],
+        "selected": [
+            {
+                "external_id": item.ranked.case.external_id,
+                "category": item.ranked.case.category,
+                "impact": item.ranked.case.impact,
+                "effort": item.ranked.case.effort,
+                "completed_at": item.completed_at,
+                "on_time": item.completed_at <= item.ranked.case.due_at,
+                **explanation["selected_notes"][item.ranked.case.external_id],
+            }
+            for item in selected.selected
+        ],
+        "excluded_counterfactuals": explanation["excluded_notes"],
+        "excluded_total": explanation["excluded_total"],
+        "sensitivity": sensitivity,
+        "risk": risk,
+    })
 
 
 @require_GET

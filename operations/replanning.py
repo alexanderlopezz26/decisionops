@@ -2,13 +2,13 @@ from datetime import timedelta
 
 from django.db.models import Exists, OuterRef, Q
 
-from .day_planning import MAX_CASES, OPTIMIZED, day_plans
-from .decision import CaseInput
+from .day_planning import MAX_CASES, OPTIMIZED, DayPlan, day_plans
+from .decision import SLA_AWARE, CaseInput, allocate, rank
 from .models import Case, WorkItem
 from .multi_window import multi_window_plan
 from .work_queue import ACTIVE, capacity_reservations
 
-REPLAN_STRATEGIES = {"fifo": "FIFO", "weighted": "Weighted", **OPTIMIZED}
+REPLAN_STRATEGIES = {"fifo": "FIFO", "weighted": "Weighted", "sla_aware": "SLA-Aware", **OPTIMIZED}
 MINUTE = timedelta(minutes=1)
 
 
@@ -78,7 +78,13 @@ def preview_replan(queue, resume, strategy, multi_window=False):
     if multi_window:
         usable = [(gap_start, end) for gap_start, end in gaps if end - gap_start >= MINUTE]
         alternative = multi_window_plan(eligible, resume, usable, strategy)
-    baseline = next(plan for plan in day_plans(eligible, start, capacity) if plan.key == strategy)
+    if strategy == "sla_aware":
+        run = allocate(rank(eligible, SLA_AWARE, start), start, daily_capacity=capacity, days=1)
+        completed = [item for item in run.items if item.completed_at]
+        baseline = DayPlan("sla_aware", "SLA-Aware", completed, run.metrics["processed_impact"],
+                           run.daily_minutes[0], run.metrics["on_time"])
+    else:
+        baseline = next(plan for plan in day_plans(eligible, start, capacity) if plan.key == strategy)
     plan = alternative or baseline
     estimates = {item.ranked.case.external_id: item for item in plan.selected}
     for row in rows:

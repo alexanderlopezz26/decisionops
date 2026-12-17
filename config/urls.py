@@ -35,4 +35,5 @@ urlpatterns = [
     path("api/v1/simulations/<int:pk>/", views.api_simulation, name="api-simulation"),
     path("api/v1/simulations/<int:pk>/results/", views.api_results, name="api-results"),
     path("api/v1/simulations/<int:pk>/export/", views.api_export, name="api-export"),
+    path("api/v1/simulations/<int:pk>/day-plan/", views.api_day_plan, name="api-day-plan"),
 ]

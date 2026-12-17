@@ -133,7 +133,7 @@ def test_shared_capacity_blocks_distinct_cases_at_the_same_time(client, scenario
     optimized = client.post(reverse("publish-day-plan", args=[same_slot.pk]), {"objective": "maximum-impact"})
     assert optimized.status_code == 409
     assert b"shared capacity" in optimized.content
-    assert same_slot.runs.count() == 2
+    assert same_slot.runs.count() == 3
     assert AuditEvent.objects.filter(action="publish_queue").count() == 1
 
     item = WorkQueue.objects.get(comparison=comparison).items.get()

@@ -480,10 +480,36 @@ namespace DecisionOps.Launcher
                 ForeColor = dark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(71, 85, 105),
                 AutoSize = true
             };
-            _retryBtn = new Button { Text = "Retry Connection", Width = 150, Height = 36, Visible = false };
+            _retryBtn = new Button
+            {
+                Text = LauncherUiPrefs.T("Retry Connection", "Reintentar conexión"),
+                Width = 166,
+                Height = 38,
+                Visible = false,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                BackColor = dark ? Color.FromArgb(37, 99, 235) : Color.FromArgb(29, 78, 216),
+                ForeColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+            _retryBtn.FlatAppearance.BorderColor = dark ? Color.FromArgb(96, 165, 250) : Color.FromArgb(30, 64, 175);
+            _retryBtn.FlatAppearance.BorderSize = 1;
             _retryBtn.Click += delegate { if (RetryRequested != null) { RetryRequested(); } };
 
-            _configBtn = new Button { Text = "PostgreSQL Profiles...", Width = 180, Height = 36, Visible = false };
+            _configBtn = new Button
+            {
+                Text = LauncherUiPrefs.T("PostgreSQL Profiles...", "Perfiles PostgreSQL..."),
+                Width = 190,
+                Height = 38,
+                Visible = false,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+                BackColor = dark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(226, 232, 240),
+                ForeColor = dark ? Color.FromArgb(248, 250, 252) : Color.FromArgb(15, 23, 42),
+                Cursor = Cursors.Hand
+            };
+            _configBtn.FlatAppearance.BorderColor = dark ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 163, 184);
+            _configBtn.FlatAppearance.BorderSize = 1;
             _configBtn.Click += delegate { if (ConfigureDbRequested != null) { ConfigureDbRequested(); } };
 
             _overlay.Controls.Add(_statusLabel);
@@ -516,7 +542,7 @@ namespace DecisionOps.Launcher
             _statusLabel.Location = new Point(cx, cy);
             _detailLabel.Location = new Point(cx, cy + 36);
             _retryBtn.Location = new Point(cx, cy + 76);
-            _configBtn.Location = new Point(cx + 162, cy + 76);
+            _configBtn.Location = new Point(cx + 178, cy + 76);
         }
 
         public void ShowStatus(string heading, string detail, bool showActions)
@@ -528,6 +554,8 @@ namespace DecisionOps.Launcher
             }
             _statusLabel.Text = heading;
             _detailLabel.Text = detail;
+            _retryBtn.Text = LauncherUiPrefs.T("Retry Connection", "Reintentar conexión");
+            _configBtn.Text = LauncherUiPrefs.T("PostgreSQL Profiles...", "Perfiles PostgreSQL...");
             _retryBtn.Visible = showActions;
             _configBtn.Visible = showActions;
             _overlay.Visible = true;
@@ -624,32 +652,18 @@ namespace DecisionOps.Launcher
             _dataDir = dataDir;
             _brandIcon = NativeTheme.CreateBrandIcon();
 
+            LauncherUiPrefs.Load(_dataDir);
             _mainWindow = new DecisionOpsWindow(Path.Combine(_dataDir, "webview2-profile"), _brandIcon);
             _mainWindow.RetryRequested += delegate { StartServerAndConnect(false); };
             _mainWindow.ConfigureDbRequested += delegate { OpenProfilesDialog(); };
 
-            var entries = new List<ModernMenuEntry>
-            {
-                ModernMenuEntry.Action("Open DecisionOps", "\uE8A7", delegate { ShowMainWindow(); }, true, false),
-                ModernMenuEntry.Separator(),
-                ModernMenuEntry.Action("Application & PostgreSQL Status...", "\uE9D2", delegate { ShowHealthDialog(); }, false, false),
-                ModernMenuEntry.Action("PostgreSQL 18.7+ Profiles...", "\uE968", delegate { OpenProfilesDialog(); }, false, false),
-                ModernMenuEntry.Action("User Accounts & Admin...", "\uE77B", delegate { OpenUserAccountsDialog(); }, false, false),
-                ModernMenuEntry.Action("Remote Access (Cloudflare)...", "\uE774", delegate { OpenRemoteAccessDialog(); }, false, false),
-                ModernMenuEntry.Action("System Diagnostics...", "\uE9D9", delegate { ShowDiagnosticsDialog(); }, false, false),
-                ModernMenuEntry.Separator(),
-                ModernMenuEntry.Action("Open Data Folder", "\uE8B7", delegate { Process.Start("explorer.exe", _dataDir); }, false, false),
-                ModernMenuEntry.Action("Open Logs", "\uE8A5", delegate { OpenLogsFolder(); }, false, false),
-                ModernMenuEntry.Action("Restart DecisionOps", "\uE72C", delegate { StartServerAndConnect(false); }, false, false),
-                ModernMenuEntry.Separator(),
-                ModernMenuEntry.Action("Stop DecisionOps & Exit", "\uE7E8", delegate { ExitCleanly(); }, false, true)
-            };
-            _trayMenu = new ModernTrayMenu(entries);
+            _trayMenu = new ModernTrayMenu(BuildMenuEntries());
+            _trayMenu.ApplyThemeOverride(LauncherUiPrefs.ThemeOverride());
 
             _tray = new NotifyIcon
             {
                 Icon = _brandIcon,
-                Text = "DecisionOps (Portable)",
+                Text = LauncherUiPrefs.T("DecisionOps (Portable)", "DecisionOps (Portátil)"),
                 Visible = true
             };
             _tray.MouseUp += delegate(object sender, MouseEventArgs e)
@@ -662,6 +676,10 @@ namespace DecisionOps.Launcher
                     }
                     else
                     {
+                        LauncherUiPrefs.Load(_dataDir);
+                        _trayMenu.SetEntries(BuildMenuEntries());
+                        _trayMenu.ApplyThemeOverride(LauncherUiPrefs.ThemeOverride());
+                        _tray.Text = LauncherUiPrefs.T("DecisionOps (Portable)", "DecisionOps (Portátil)");
                         _trayMenu.ShowAt(Cursor.Position);
                     }
                 }
@@ -678,6 +696,42 @@ namespace DecisionOps.Launcher
 
             ShowMainWindow();
             StartServerAndConnect(true);
+        }
+
+        private List<ModernMenuEntry> BuildMenuEntries()
+        {
+            return new List<ModernMenuEntry>
+            {
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Open DecisionOps", "Abrir DecisionOps"), "\uE8A7", delegate { ShowMainWindow(); }, true, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Application & PostgreSQL Status...", "Estado de aplicación y PostgreSQL..."), "\uE9D2", delegate { ShowHealthDialog(); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("PostgreSQL 18.7+ Profiles...", "Perfiles PostgreSQL 18.7+..."), "\uE968", delegate { OpenProfilesDialog(); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("User Accounts & Admin...", "Cuentas de usuario y administrador..."), "\uE77B", delegate { OpenUserAccountsDialog(); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Remote Access (Cloudflare)...", "Acceso remoto (Cloudflare)..."), "\uE774", delegate { OpenRemoteAccessDialog(); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Language & Theme...", "Idioma y tema..."), "\uE775", delegate { OpenPreferencesDialog(); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("System Diagnostics...", "Diagnóstico del sistema..."), "\uE9D9", delegate { ShowDiagnosticsDialog(); }, false, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Open Data Folder", "Abrir carpeta de datos"), "\uE8B7", delegate { Process.Start("explorer.exe", _dataDir); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Open Logs", "Abrir registros"), "\uE8A5", delegate { OpenLogsFolder(); }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Restart DecisionOps", "Reiniciar DecisionOps"), "\uE72C", delegate { StartServerAndConnect(false); }, false, false),
+                ModernMenuEntry.Separator(),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Stop DecisionOps & Exit", "Detener DecisionOps y salir"), "\uE7E8", delegate { ExitCleanly(); }, false, true)
+            };
+        }
+
+        private void OpenPreferencesDialog()
+        {
+            LauncherUiPrefs.Load(_dataDir);
+            using (var dlg = new PreferencesDialog(LauncherUiPrefs.Language, LauncherUiPrefs.Theme, _brandIcon))
+            {
+                if (dlg.ShowDialog(_mainWindow) != DialogResult.OK) { return; }
+                LauncherUiPrefs.Language = dlg.SelectedLanguage;
+                LauncherUiPrefs.Theme = dlg.SelectedTheme;
+                LauncherUiPrefs.Save(_dataDir);
+                _trayMenu.SetEntries(BuildMenuEntries());
+                _trayMenu.ApplyThemeOverride(LauncherUiPrefs.ThemeOverride());
+                _tray.Text = LauncherUiPrefs.T("DecisionOps (Portable)", "DecisionOps (Portátil)");
+            }
         }
 
         private void ListenForActivation()
@@ -736,8 +790,10 @@ namespace DecisionOps.Launcher
         private void StartServerAndConnect(bool firstRunCheck)
         {
             _mainWindow.ShowStatus(
-                "Starting DecisionOps...",
-                "Validating portable runtime, PostgreSQL 18.7+ connection, and local WSGI server.",
+                LauncherUiPrefs.T("Starting DecisionOps...", "Iniciando DecisionOps..."),
+                LauncherUiPrefs.T(
+                    "Validating portable runtime, PostgreSQL 18.7+ connection, and local WSGI server.",
+                    "Validando runtime portable, conexión PostgreSQL 18.7+ y servidor WSGI local."),
                 false
             );
 
@@ -763,9 +819,11 @@ namespace DecisionOps.Launcher
                 string healthUrl = string.Format("http://127.0.0.1:{0}/healthz/", _port);
                 bool serverUp = false;
                 bool dbOk = false;
+                int transient503Count = 0;
                 var sw = Stopwatch.StartNew();
 
-                while (sw.ElapsedMilliseconds < 35000)
+                // Allow up to 60s on cold Windows boot while local PG 18.7 starts and recovers.
+                while (sw.ElapsedMilliseconds < 60000)
                 {
                     if (_serverProc == null || _serverProc.HasExited) { break; }
                     try
@@ -786,11 +844,16 @@ namespace DecisionOps.Launcher
                         {
                             serverUp = true;
                             dbOk = false;
-                            break;
+                            transient503Count++;
+                            // Retry transient 503 responses briefly in case PostgreSQL is still finishing startup.
+                            if (transient503Count >= 8 || sw.ElapsedMilliseconds >= 18000)
+                            {
+                                break;
+                            }
                         }
                     }
                     catch { }
-                    Thread.Sleep(400);
+                    Thread.Sleep(500);
                 }
 
                 _mainWindow.BeginInvoke((Action)delegate
@@ -798,8 +861,8 @@ namespace DecisionOps.Launcher
                     if (!serverUp)
                     {
                         _mainWindow.ShowStatus(
-                            "DecisionOps server failed to start",
-                            "Review server logs in your data folder or click Retry.",
+                            LauncherUiPrefs.T("DecisionOps server failed to start", "El servidor de DecisionOps no pudo iniciar"),
+                            LauncherUiPrefs.T("Review server logs in your data folder or click Retry.", "Revisa los registros en tu carpeta de datos o pulsa Reintentar conexión."),
                             true
                         );
                         return;
@@ -807,8 +870,8 @@ namespace DecisionOps.Launcher
                     if (!dbOk && firstRunCheck)
                     {
                         _mainWindow.ShowStatus(
-                            "PostgreSQL 18.7+ configuration required",
-                            "Configure a local or external PostgreSQL 18.7+ profile before continuing.",
+                            LauncherUiPrefs.T("PostgreSQL 18.7+ configuration required", "Se requiere configurar PostgreSQL 18.7+"),
+                            LauncherUiPrefs.T("Configure a local or external PostgreSQL 18.7+ profile before continuing.", "Configura un perfil local o externo de PostgreSQL 18.7+ antes de continuar."),
                             true
                         );
                         OpenProfilesDialog();
@@ -1601,6 +1664,14 @@ namespace DecisionOps.Launcher
         }
 
         public bool WasRecentlyDismissed() { return (DateTime.UtcNow - _lastDismissUtc).TotalMilliseconds < 180; }
+        public void SetEntries(List<ModernMenuEntry> entries)
+        {
+            _entries.Clear();
+            _entries.AddRange(entries);
+            RecalculateLayout();
+            Invalidate();
+        }
+
         public void ApplyThemeOverride(bool? dark) { _themeOverride = dark; Invalidate(); }
         public void SimulateEscape() { _lastDismissUtc = DateTime.UtcNow; Hide(); }
         private bool IsDark() { return _themeOverride.HasValue ? _themeOverride.Value : NativeTheme.IsWindowsDarkMode(); }
@@ -1725,6 +1796,137 @@ namespace DecisionOps.Launcher
             path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+    }
+
+    internal static class LauncherUiPrefs
+    {
+        public static string Language = "en";
+        public static string Theme = "system";
+
+        public static string NormalizeLanguage(string value)
+        {
+            return string.Equals((value ?? "").Trim(), "es", StringComparison.OrdinalIgnoreCase) ? "es" : "en";
+        }
+
+        public static string NormalizeTheme(string value)
+        {
+            string v = (value ?? "").Trim().ToLowerInvariant();
+            return (v == "light" || v == "dark") ? v : "system";
+        }
+
+        public static string T(string en, string es)
+        {
+            return string.Equals(Language, "es", StringComparison.OrdinalIgnoreCase) ? es : en;
+        }
+
+        public static bool? ThemeOverride()
+        {
+            if (Theme == "dark") { return true; }
+            if (Theme == "light") { return false; }
+            return null;
+        }
+
+        public static void Load(string dataDir)
+        {
+            try
+            {
+                string path = Path.Combine(dataDir, "config", "ui-preferences.json");
+                if (!File.Exists(path)) { return; }
+                var ser = new JavaScriptSerializer();
+                var map = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
+                if (map == null) { return; }
+                if (map.ContainsKey("language")) { Language = NormalizeLanguage(Convert.ToString(map["language"])); }
+                if (map.ContainsKey("theme")) { Theme = NormalizeTheme(Convert.ToString(map["theme"])); }
+            }
+            catch { }
+        }
+
+        public static void Save(string dataDir)
+        {
+            try
+            {
+                string cfgDir = Path.Combine(dataDir, "config");
+                Directory.CreateDirectory(cfgDir);
+                string path = Path.Combine(cfgDir, "ui-preferences.json");
+                string tmp = path + ".tmp";
+                var ser = new JavaScriptSerializer();
+                var map = new Dictionary<string, string>
+                {
+                    { "language", NormalizeLanguage(Language) },
+                    { "theme", NormalizeTheme(Theme) }
+                };
+                File.WriteAllText(tmp, ser.Serialize(map), Encoding.UTF8);
+                if (File.Exists(path)) { File.Delete(path); }
+                File.Move(tmp, path);
+            }
+            catch { }
+        }
+    }
+
+    internal sealed class PreferencesDialog : Form
+    {
+        private readonly ComboBox _langCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 140, Top = 18, Width = 200 };
+        private readonly ComboBox _themeCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Left = 140, Top = 56, Width = 200 };
+        private readonly Label _langLabel = new Label { Left = 18, Top = 22, Width = 115 };
+        private readonly Label _themeLabel = new Label { Left = 18, Top = 60, Width = 115 };
+        private readonly Button _okBtn = new Button { Left = 148, Top = 104, Width = 92, Height = 30, DialogResult = DialogResult.OK };
+        private readonly Button _cancelBtn = new Button { Left = 248, Top = 104, Width = 92, Height = 30, DialogResult = DialogResult.Cancel };
+
+        public string SelectedLanguage { get { return _langCombo.SelectedIndex == 1 ? "es" : "en"; } }
+        public string SelectedTheme { get { return _themeCombo.SelectedIndex == 1 ? "light" : (_themeCombo.SelectedIndex == 2 ? "dark" : "system"); } }
+
+        public PreferencesDialog(string lang, string theme, Icon icon)
+        {
+            if (icon != null) { Icon = icon; }
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(362, 152);
+
+            _langCombo.Items.AddRange(new object[] { "English", "Español" });
+            _langCombo.SelectedIndex = string.Equals(lang, "es", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+
+            int themeIdx = theme == "light" ? 1 : (theme == "dark" ? 2 : 0);
+            RebuildThemeItems(_langCombo.SelectedIndex == 1, themeIdx);
+
+            Controls.Add(_langLabel);
+            Controls.Add(_langCombo);
+            Controls.Add(_themeLabel);
+            Controls.Add(_themeCombo);
+            Controls.Add(_okBtn);
+            Controls.Add(_cancelBtn);
+            AcceptButton = _okBtn;
+            CancelButton = _cancelBtn;
+
+            _langCombo.SelectedIndexChanged += delegate
+            {
+                bool isEs = _langCombo.SelectedIndex == 1;
+                int idx = Math.Max(0, _themeCombo.SelectedIndex);
+                RebuildThemeItems(isEs, idx);
+                ApplyLabels(isEs);
+            };
+            ApplyLabels(_langCombo.SelectedIndex == 1);
+        }
+
+        private void RebuildThemeItems(bool isEs, int selectedIndex)
+        {
+            _themeCombo.Items.Clear();
+            _themeCombo.Items.AddRange(isEs
+                ? new object[] { "Sistema", "Claro", "Oscuro" }
+                : new object[] { "System", "Light", "Dark" });
+            _themeCombo.SelectedIndex = Math.Max(0, Math.Min(2, selectedIndex));
+        }
+
+        private void ApplyLabels(bool isEs)
+        {
+            Text = isEs ? "DecisionOps — Idioma y tema" : "DecisionOps — Language & Theme";
+            _langLabel.Text = isEs ? "Idioma:" : "Language:";
+            _themeLabel.Text = isEs ? "Tema:" : "Theme:";
+            _okBtn.Text = isEs ? "Guardar" : "Save";
+            _cancelBtn.Text = isEs ? "Cancelar" : "Cancel";
         }
     }
 }

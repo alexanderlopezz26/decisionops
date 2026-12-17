@@ -400,6 +400,8 @@ h2 {
 .badge {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
   padding: 0.16rem 0.55rem;
   border-radius: 999px;
   font-size: 0.78rem;
@@ -496,6 +498,8 @@ thead th {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .cell-sub {
@@ -623,4 +627,37 @@ meter {
   .header-actions { margin-left: 0; width: 100%; justify-content: space-between; }
   .fields { flex-direction: column; align-items: stretch; }
   .fields button { width: 100%; }
+}
+
+/* Standardized language & theme dropdown selectors */
+.header-select-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted, #475569);
+}
+
+.header-select-control select {
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #0f172a);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.header-select-control select:focus-visible {
+  outline: 2px solid #254edb;
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] .header-select-control select {
+  background: #1e293b;
+  color: #f1f5f9;
+  border-color: #334155;
 }

@@ -58,16 +58,16 @@ def test_bounded_solver_matches_independent_oracle(strategy):
 
 
 def test_exact_limits_and_empty_calendar():
-    cases = [make_case(i, 30, 1, 1) for i in range(9)]
-    windows = [(START + i * MINUTE, START + (i + 8) * MINUTE) for i in (0, 10, 20, 30)]
-    full = multi_window_plan(cases[:8], START, windows[:3], "maximum-impact")
-    assert len(full.selected) == 8
+    cases = [make_case(i, 30, 1, 1) for i in range(13)]
+    windows = [(START + i * MINUTE, START + (i + 12) * MINUTE) for i in (0, 20, 40, 60, 80)]
+    full = multi_window_plan(cases[:12], START, windows[:4], "maximum-impact")
+    assert len(full.selected) == 12
     assert full.selected[-1].completed_at == windows[0][1]
-    assert not multi_window_plan(cases[:8], START, [], "protect-deadlines").selected
-    with pytest.raises(ValueError, match="up to 8 eligible cases and 3 usable gaps"):
-        multi_window_plan(cases, START, windows[:3], "maximum-impact")
-    with pytest.raises(ValueError, match="up to 8 eligible cases and 3 usable gaps"):
-        multi_window_plan(cases[:8], START, windows, "maximum-impact")
+    assert not multi_window_plan(cases[:12], START, [], "protect-deadlines").selected
+    with pytest.raises(ValueError, match="up to 12 eligible cases and 4 usable gaps"):
+        multi_window_plan(cases, START, windows[:4], "maximum-impact")
+    with pytest.raises(ValueError, match="up to 12 eligible cases and 4 usable gaps"):
+        multi_window_plan(cases[:12], START, windows, "maximum-impact")
 
 
 @pytest.mark.parametrize("strategy", ["maximum-impact", "protect-deadlines"])
@@ -83,11 +83,10 @@ def test_benchmark_shapes_on_small_oracle_inputs(strategy):
 
 
 def test_benchmark_search_counts_at_opposite_extremes():
-    upper = {name: (cases, windows) for name, cases, windows in scenarios()
-             if len(cases) == 8 and len(windows) == 3}
-    assert _search_counts(*upper["open-ties"], protect=False) == {
-        "visited_prefixes": 87_381, "rejected_placements": 0, "feasible_leaves": 65_536,
+    by_shape = {(name, len(cases), len(windows)): (cases, windows) for name, cases, windows in scenarios()}
+    assert _search_counts(*by_shape[("open-ties", 6, 3)], protect=False) == {
+        "visited_prefixes": 5_461, "rejected_placements": 0, "feasible_leaves": 4_096,
     }
-    assert _search_counts(*upper["indivisible-no-fit"], protect=False) == {
+    assert _search_counts(*by_shape[("indivisible-no-fit", 8, 3)], protect=False) == {
         "visited_prefixes": 9, "rejected_placements": 24, "feasible_leaves": 1,
     }
