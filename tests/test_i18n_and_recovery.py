@@ -117,3 +117,161 @@ def test_ensure_local_pg187_detaches_stdio_pipes():
     assert "stdout=subprocess.DEVNULL" in source
     assert "stderr=subprocess.DEVNULL" in source
     assert "capture_output=True" not in source.split("def ensure_local_pg187_running", 1)[1].split("def test_connection", 1)[0]
+
+
+def test_all_templates_have_spanish_translations_and_no_duplicate_keys():
+    import html
+    import re
+
+    repo_root = Path(__file__).resolve().parent.parent
+    i18n_src = (repo_root / "operations" / "static" / "operations" / "i18n.js").read_text(encoding="utf-8")
+    pm_block = i18n_src.split("var PHRASE_MAP = {", 1)[1].split("};", 1)[0]
+    keys = re.findall(r'^\s*"([^"]+)"\s*:', pm_block, re.M)
+    assert len(keys) == len(set(keys)), "Duplicate keys found in PHRASE_MAP"
+
+    allowlist = {
+        "DecisionOps",
+        "English",
+        "Español",
+        "FIFO",
+        "Actor",
+        "selector.language.aria",
+        "selector.theme.aria",
+    }
+
+    pure_texts: set[str] = set()
+    for tpl in sorted((repo_root / "templates").rglob("*.html")):
+        raw = tpl.read_text(encoding="utf-8")
+        cleaned = re.sub(r"\{#.*?#\}", " ", raw, flags=re.S)
+        cleaned = re.sub(r"\{%\s*if\s+ui_lang\s*==\s*['\"]es['\"]\s*%\}.*?\{%\s*else\s*%\}", " ", cleaned, flags=re.S)
+        cleaned = re.sub(r"\{%.*?%\}", "\n", cleaned, flags=re.S)
+        cleaned = re.sub(r"\{\{.*?\}\}", "{VAR}", cleaned, flags=re.S)
+        for m in re.finditer(r'(?:title|placeholder|aria-label)="([^"]+)"', cleaned):
+            val = html.unescape(" ".join(m.group(1).split()))
+            if val and "{VAR}" not in val:
+                pure_texts.add(val)
+        no_script = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", cleaned, flags=re.S | re.I)
+        for part in re.split(r"<[^>]+>", no_script):
+            for seg in part.splitlines():
+                val = html.unescape(" ".join(seg.split()))
+                if val and "{VAR}" not in val and re.search(r"[A-Za-z]{2,}", val):
+                    pure_texts.add(val)
+
+    candidates = sorted(t for t in pure_texts if t not in allowlist)
+    script = (
+        "const fs=require('fs'), vm=require('vm');"
+        "const ctx={window:{localStorage:{getItem:()=>null,setItem:()=>{}}},"
+        "document:{cookie:'',documentElement:{dataset:{}},addEventListener:()=>{}}};"
+        "vm.runInNewContext(fs.readFileSync('operations/static/operations/i18n.js','utf8'), ctx);"
+        "const arr=" + json.dumps(candidates) + ";"
+        "const missing=arr.filter(s => ctx.window.DecisionOpsI18n.translateText(s, 'es') === s);"
+        "console.log(JSON.stringify(missing));"
+    )
+    proc = subprocess.run(["node", "-e", script], cwd=repo_root, capture_output=True, text=True, check=True)
+    missing = json.loads(proc.stdout)
+    assert missing == [], f"Untranslated template strings in ES: {missing}"
+
+
+def test_backend_messages_and_error_pages_translate_to_spanish():
+    repo_root = Path(__file__).resolve().parent.parent
+    samples = [
+        "Case assigned to you.",
+        "Case returned to the queue.",
+        "Case completed.",
+        "Case deferred.",
+        "Account 'admin' created successfully.",
+        "Account 'op1' deactivated.",
+        "Account 'op1' updated to Administrator.",
+        "Password updated for 'op1'.",
+        "Your password has been updated.",
+        "Invalid remote access credential.",
+        "Administrator privileges are required to manage users.",
+        "Passwords do not match.",
+        "CSV exceeds the 2 MiB limit.",
+        "PostgreSQL unavailable",
+        "DecisionOps could not reach its configured PostgreSQL 18.7+ database.",
+        "Database unavailable — DecisionOps",
+        "Access denied — DecisionOps",
+        "Page not found — DecisionOps",
+        "Server error — DecisionOps",
+        "System & Database — DecisionOps",
+        "Connected (18.7)",
+        "Workspace accounts (3)",
+    ]
+    script = (
+        "const fs=require('fs'), vm=require('vm');"
+        "const ctx={window:{localStorage:{getItem:()=>null,setItem:()=>{}}},"
+        "document:{cookie:'',documentElement:{dataset:{}},addEventListener:()=>{}}};"
+        "vm.runInNewContext(fs.readFileSync('operations/static/operations/i18n.js','utf8'), ctx);"
+        "const arr=" + json.dumps(samples) + ";"
+        "const missing=arr.filter(s => ctx.window.DecisionOpsI18n.translateText(s, 'es') === s);"
+        "console.log(JSON.stringify(missing));"
+    )
+    proc = subprocess.run(["node", "-e", script], cwd=repo_root, capture_output=True, text=True, check=True)
+    missing = json.loads(proc.stdout)
+    assert missing == [], f"Untranslated backend/error strings: {missing}"
+
+
+@pytest.mark.django_db
+def test_ui_preferences_persistence_multiuser_and_db_unavailable_localization(client, tmp_path, monkeypatch):
+    from django.contrib.auth import get_user_model
+    from django.db.utils import OperationalError
+    from django.test import RequestFactory
+
+    from operations.middleware import RuntimeSecurityMiddleware
+    from operations.ui_prefs import get_ui_preferences, save_ui_preferences
+
+    monkeypatch.setenv("DECISIONOPS_DATA_DIR", str(tmp_path))
+
+    # Multi-user isolation in ui-preferences.json
+    save_ui_preferences(language="es", theme="dark", username="alice")
+    save_ui_preferences(language="en", theme="light", username="bob")
+    assert get_ui_preferences("alice")["language"] == "es"
+    assert get_ui_preferences("alice")["theme"] == "dark"
+    assert get_ui_preferences("bob")["language"] == "en"
+    assert get_ui_preferences("bob")["theme"] == "light"
+
+    # API endpoint persists language and theme for authenticated user
+    User = get_user_model()
+    user = User.objects.create_user(username="alice", password="StrongPassword123!")
+    client.force_login(user)
+    resp = client.post(
+        "/api/v1/ui-preferences/",
+        data=json.dumps({"language": "es", "theme": "dark"}),
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["language"] == "es"
+    assert body["theme"] == "dark"
+    assert (tmp_path / "config" / "ui-preferences.json").is_file()
+
+    # Simulate PostgreSQL unavailable (503) — must respect persisted Spanish preference without DB
+    mw = RuntimeSecurityMiddleware(lambda req: None)
+    rf = RequestFactory()
+    html_req = rf.get("/")
+    html_resp = mw.process_exception(html_req, OperationalError("connection refused"))
+    assert html_resp.status_code == 503
+    html_text = html_resp.content.decode("utf-8")
+    assert 'lang="es"' in html_text
+    assert 'data-default-lang="es"' in html_text
+
+    api_req = rf.get("/api/v1/cases/")
+    api_resp = mw.process_exception(api_req, OperationalError("connection refused"))
+    assert api_resp.status_code == 503
+    api_body = json.loads(api_resp.content.decode("utf-8"))
+    assert api_body["code"] == "database_unavailable"
+    assert "PostgreSQL no está disponible" in api_body["error"]
+
+
+def test_launcher_source_uses_localized_strings_for_all_dialogs():
+    repo_root = Path(__file__).resolve().parent.parent
+    src = (repo_root / "launcher" / "Program.cs").read_text(encoding="utf-8")
+    assert "LauncherUiPrefs.DetectOsDefault()" in src
+    assert "SyncUiPreferences(" in src
+    assert 'LauncherUiPrefs.T("PostgreSQL 18.7+ Connection Profiles"' in src
+    assert 'LauncherUiPrefs.T("Remote Access (Cloudflare Tunnel)"' in src
+    assert 'LauncherUiPrefs.T("DecisionOps User Accounts & Admin Recovery"' in src
+    assert 'LauncherUiPrefs.T("Local connection interrupted"' in src
+    assert 'LauncherUiPrefs.T("DecisionOps Status"' in src
+    assert 'LauncherUiPrefs.T("DecisionOps System Diagnostics"' in src

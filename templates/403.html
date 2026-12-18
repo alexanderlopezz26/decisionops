@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Access denied — DecisionOps{% endblock %}
+{% block content %}
+<section class="panel sign-in">
+  <h1>Access denied</h1>
+  <div class="notice notice-danger" role="alert">
+    <p>{% if exception %}{{ exception }}{% else %}You do not have permission to perform this action.{% endif %}</p>
+  </div>
+  <p class="lead">Sign in with an Administrator account or return to the main workspace.</p>
+  <a class="button" href="{% url 'backlog' %}">Back to backlog</a>
+</section>
+{% endblock %}

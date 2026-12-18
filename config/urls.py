@@ -5,6 +5,7 @@ from operations import views
 
 urlpatterns = [
     path("healthz/", views.healthz, name="healthz"),
+    path("api/v1/ui-preferences/", views.api_ui_preferences, name="api-ui-preferences"),
     path("system/", views.system_status, name="system-status"),
     path("setup/", views.initial_setup, name="initial-setup"),
     path("users/", views.user_management, name="user-management"),

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server error — DecisionOps</title>
+  <link rel="icon" type="image/png" href="/static/operations/favicon.png">
+  <link rel="stylesheet" href="/static/operations/site.css">
+  <script src="/static/operations/theme.js" defer></script>
+  <script src="/static/operations/i18n.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/"><span>DecisionOps</span></a>
+      <div class="header-actions">
+        <label class="header-select-control" for="lang-select">
+          <span data-i18n="selector.language">Language</span>
+          <select id="lang-select" name="language" aria-label="Interface language" data-i18n-aria-label="selector.language.aria">
+            <option value="en" data-i18n-ignore>English</option>
+            <option value="es" data-i18n-ignore>Español</option>
+          </select>
+        </label>
+        <label class="header-select-control" for="theme-select">
+          <span data-i18n="selector.theme">Theme</span>
+          <select id="theme-select" name="theme" aria-label="Color theme" data-i18n-aria-label="selector.theme.aria">
+            <option value="auto" data-i18n="theme.auto">System</option>
+            <option value="light" data-i18n="theme.light">Light</option>
+            <option value="dark" data-i18n="theme.dark">Dark</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </header>
+  <main id="content" tabindex="-1">
+    <section class="panel sign-in">
+      <h1>Unexpected server error</h1>
+      <div class="notice notice-danger" role="alert">
+        <p>DecisionOps encountered an internal error while processing your request.</p>
+      </div>
+      <p class="lead">Retry the operation or open the logs folder from the DecisionOps tray menu for technical details.</p>
+      <a class="button" href="/">Back to backlog</a>
+    </section>
+  </main>
+</body>
+</html>

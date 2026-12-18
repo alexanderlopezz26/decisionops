@@ -13,6 +13,10 @@
       "theme.auto": "System",
       "theme.light": "Light",
       "theme.dark": "Dark",
+      "db.unavailable.heading": "PostgreSQL unavailable",
+      "db.unavailable.message": "DecisionOps could not reach its configured PostgreSQL 18.7+ database.",
+      "db.unavailable.hint": "Open the DecisionOps Windows tray menu and select PostgreSQL 18.7+ Profiles or System Diagnostics to verify the database service and connection profile.",
+      "db.unavailable.retry": "Retry connection",
     },
     es: {
       "selector.language": "Idioma",
@@ -22,6 +26,10 @@
       "theme.auto": "Sistema",
       "theme.light": "Claro",
       "theme.dark": "Oscuro",
+      "db.unavailable.heading": "PostgreSQL no disponible",
+      "db.unavailable.message": "DecisionOps no pudo conectar con su base de datos PostgreSQL 18.7+ configurada.",
+      "db.unavailable.hint": "Abre el menú de bandeja de DecisionOps en Windows y selecciona Perfiles PostgreSQL 18.7+ o Diagnóstico del sistema para verificar el servicio de base de datos y el perfil de conexión.",
+      "db.unavailable.retry": "Reintentar conexión",
     },
   };
 
@@ -60,24 +68,216 @@
 
     // Auth, Setup & Users
     "Username": "Usuario",
+    "Username:": "Usuario:",
+    "Administrator username": "Usuario administrador",
+    "Administrator username:": "Usuario administrador:",
+    "Full name (optional)": "Nombre completo (opcional)",
+    "Full name (optional):": "Nombre completo (opcional):",
+    "Email (optional)": "Correo electrónico (opcional)",
+    "Email (optional):": "Correo electrónico (opcional):",
+    "Email": "Correo electrónico",
     "Password": "Contraseña",
+    "Password:": "Contraseña:",
     "Confirm password": "Confirmar contraseña",
+    "Confirm password:": "Confirmar contraseña:",
+    "Confirm new password": "Confirmar nueva contraseña",
+    "Confirm new password:": "Confirmar nueva contraseña:",
+    "Old password": "Contraseña actual",
+    "Old password:": "Contraseña actual:",
+    "New password confirmation": "Confirmación de nueva contraseña",
+    "New password confirmation:": "Confirmación de nueva contraseña:",
     "Current password": "Contraseña actual",
+    "Current password:": "Contraseña actual:",
     "New password": "Nueva contraseña",
+    "New password:": "Nueva contraseña:",
     "Create administrator account": "Crear cuenta de administrador",
+    "Create administrator & sign in": "Crear administrador e iniciar sesión",
     "Initial Administrator Setup": "Configuración inicial de administrador",
+    "No operator accounts exist in this DecisionOps workspace yet. Create the first Administrator account to initialize access control. This setup screen locks automatically once completed.":
+      "Aún no existen cuentas de operador en este espacio de trabajo de DecisionOps. Crea la primera cuenta de Administrador para inicializar el control de acceso. Esta pantalla de configuración se bloquea automáticamente al completarse.",
     "User Management": "Gestión de usuarios",
+    "User management": "Gestión de usuarios",
+    "Manage users": "Gestionar usuarios",
+    "My account": "Mi cuenta",
+    "Account summary": "Resumen de la cuenta",
+    "Enter your current password and choose a strong new password. Your active session remains signed in.":
+      "Ingresa tu contraseña actual y elige una contraseña nueva segura. Tu sesión activa permanecerá iniciada.",
+    "Update password": "Actualizar contraseña",
     "Create user": "Crear usuario",
+    "Create new user": "Crear nuevo usuario",
+    "Create account": "Crear cuenta",
+    "Create and manage workspace Administrators and Operators. Passwords are validated against Django security rules and stored hashed. Every account change is recorded in the audit log.":
+      "Crea y gestiona Administradores y Operadores del espacio de trabajo. Las contraseñas se validan con las reglas de seguridad de Django y se almacenan con hash. Cada cambio de cuenta queda registrado en la auditoría.",
+    "Name & email": "Nombre y correo",
+    "Last sign-in (UTC)": "Último acceso (UTC)",
+    "Never": "Nunca",
+    "You": "Tú",
+    "Disabled": "Deshabilitado",
+    "Activate": "Activar",
+    "Deactivate": "Desactivar",
+    "Make Administrator": "Hacer Administrador",
+    "Set Operator": "Cambiar a Operador",
+    "Reset password": "Restablecer contraseña",
+    "Confirm": "Confirmar",
+    "Account audit trail": "Registro de auditoría de cuentas",
+    "Actor": "Actor",
+    "Target account": "Cuenta objetivo",
+    "No account audit events recorded yet.": "Aún no hay eventos de auditoría de cuentas registrados.",
+    "Sign in with your workspace operator or administrator account to manage backlog ingestion, policy simulations and operational queues.":
+      "Inicia sesión con tu cuenta de operador o administrador para gestionar la ingesta de pendientes, simulaciones de políticas y colas operativas.",
+    "Accounts are managed by workspace Administrators under":
+      "Las cuentas son gestionadas por Administradores del espacio de trabajo en",
+    ". On a local desktop installation, you can also provision or recover an Administrator account from the DecisionOps system tray menu (":
+      ". En una instalación local de escritorio, también puedes crear o recuperar una cuenta de Administrador desde el menú de bandeja de DecisionOps (",
+    "User Accounts & Admin": "Cuentas de usuario y administrador",
     "Role": "Rol",
+    "Role:": "Rol:",
     "Active": "Activo",
     "Inactive": "Inactivo",
     "Admin": "Administrador",
     "Operator": "Operador",
     "Administrator": "Administrador",
     "Remote Access Verification": "Verificación de acceso remoto",
+    "Remote access verification": "Verificación de acceso remoto",
+    "Remote access credential": "Credencial de acceso remoto",
+    "Enter the 256-bit DecisionOps remote access credential generated in the desktop launcher before signing in with your operator account.":
+      "Ingresa la credencial de acceso remoto de 256 bits generada en el lanzador de escritorio antes de iniciar sesión con tu cuenta de operador.",
+    "Verify credential": "Verificar credencial",
     "Access key": "Clave de acceso",
     "Continue": "Continuar",
     "Change password": "Cambiar contraseña",
+
+    // System Status, Recovery & Error Pages
+    "System Status": "Estado del sistema",
+    "System diagnostics": "Diagnóstico del sistema",
+    "Back to backlog": "Volver a pendientes",
+    "Database status": "Estado de la base de datos",
+    "Connected & compatible": "Conectado y compatible",
+    "Unavailable": "No disponible",
+    "Engine": "Motor",
+    "Server version": "Versión del servidor",
+    "Endpoint": "Punto de conexión",
+    "Database": "Base de datos",
+    "Application role": "Rol de aplicación",
+    "Minimum required": "Mínimo requerido",
+    "Workspace totals": "Totales del espacio de trabajo",
+    "total cases": "casos totales",
+    "open cases": "casos abiertos",
+    "import batches": "lotes de importación",
+    "simulations": "simulaciones",
+    "published queues": "colas publicadas",
+    "Remote access (Cloudflare Tunnel)": "Acceso remoto (Cloudflare Tunnel)",
+    "Disabled (loopback only)": "Deshabilitado (solo loopback)",
+    "Active HTTPS remote hostname:": "Nombre de host HTTPS remoto activo:",
+    ". Protected by DecisionOps 256-bit remote credential and operator login.":
+      ". Protegido por credencial remota de 256 bits de DecisionOps e inicio de sesión de operador.",
+    "Remote access is opt-in and managed from the DecisionOps Windows tray launcher. Only the local HTTP application port is ever exposed — PostgreSQL remains strictly internal.":
+      "El acceso remoto es opcional y se gestiona desde el lanzador de bandeja de DecisionOps en Windows. Solo se expone el puerto HTTP local de la aplicación; PostgreSQL permanece estrictamente interno.",
+    "Database unavailable": "Base de datos no disponible",
+    "PostgreSQL unavailable": "PostgreSQL no disponible",
+    "PostgreSQL is not connected": "PostgreSQL no está conectado",
+    "DecisionOps could not reach its configured PostgreSQL 18.7+ database.":
+      "DecisionOps no pudo conectar con su base de datos PostgreSQL 18.7+ configurada.",
+    "Open the DecisionOps Windows tray menu and select":
+      "Abre el menú de bandeja de DecisionOps en Windows y selecciona",
+    "Open the DecisionOps Windows tray menu and select PostgreSQL 18.7+ Profiles or System Diagnostics to verify the database service and connection profile.":
+      "Abre el menú de bandeja de DecisionOps en Windows y selecciona Perfiles PostgreSQL 18.7+ o Diagnóstico del sistema para verificar el servicio de base de datos y el perfil de conexión.",
+    "PostgreSQL 18.7+ Profiles": "Perfiles PostgreSQL 18.7+",
+    "System Diagnostics": "Diagnóstico del sistema",
+    "or": "o",
+    "to verify the database service and connection profile.":
+      "para verificar el servicio de base de datos y el perfil de conexión.",
+    "Retry connection": "Reintentar conexión",
+    "Queue action unavailable": "Acción de cola no disponible",
+    "Go back and refresh": "Volver y actualizar",
+    "Access denied": "Acceso denegado",
+    "You do not have permission to perform this action.": "No tienes permisos para realizar esta acción.",
+    "Sign in with an Administrator account or return to the main workspace.":
+      "Inicia sesión con una cuenta de Administrador o regresa al espacio de trabajo principal.",
+    "Page not found": "Página no encontrada",
+    "The requested page or resource does not exist in this workspace.":
+      "La página o recurso solicitado no existe en este espacio de trabajo.",
+    "Check the address or return to the backlog to continue working.":
+      "Verifica la dirección o regresa a pendientes para continuar trabajando.",
+    "Unexpected server error": "Error inesperado del servidor",
+    "DecisionOps encountered an internal error while processing your request.":
+      "DecisionOps encontró un error interno al procesar tu solicitud.",
+    "Retry the operation or open the logs folder from the DecisionOps tray menu for technical details.":
+      "Reintenta la operación o abre la carpeta de registros desde el menú de bandeja de DecisionOps para consultar los detalles técnicos.",
+
+    // Backend Messages, Validation & Audit Actions
+    "Case assigned to you.": "Caso asignado a ti.",
+    "Case returned to the queue.": "Caso devuelto a la cola.",
+    "Case completed.": "Caso completado.",
+    "Case deferred.": "Caso diferido.",
+    "Initial setup was already completed. Please sign in.": "La configuración inicial ya se completó. Inicia sesión.",
+    "Initial setup has already been completed.": "La configuración inicial ya se ha completado.",
+    "Invalid password reset input.": "Datos de restablecimiento de contraseña inválidos.",
+    "Unsupported user management action.": "Acción de gestión de usuarios no soportada.",
+    "Your password has been updated.": "Tu contraseña ha sido actualizada.",
+    "Invalid remote access credential.": "Credencial de acceso remoto inválida.",
+    "Administrator privileges are required to manage users.": "Se requieren privilegios de Administrador para gestionar usuarios.",
+    "Username is required.": "El nombre de usuario es obligatorio.",
+    "Invalid user role.": "Rol de usuario inválido.",
+    "Invalid role.": "Rol inválido.",
+    "A user with this username already exists.": "Ya existe un usuario con este nombre.",
+    "Use a username without spaces.": "Usa un nombre de usuario sin espacios.",
+    "Passwords do not match.": "Las contraseñas no coinciden.",
+    "You cannot deactivate your own active session.": "No puedes desactivar tu propia sesión activa.",
+    "Cannot deactivate the last active administrator.": "No se puede desactivar al último administrador activo.",
+    "You cannot remove your own administrator role.": "No puedes quitarte tu propio rol de administrador.",
+    "Cannot demote the last active administrator.": "No se puede degradar al último administrador activo.",
+    "CSV exceeds the 2 MiB limit.": "El archivo CSV supera el límite de 2 MiB.",
+    "CSV header must match the documented column order.": "El encabezado del CSV debe coincidir con el orden de columnas documentado.",
+    "CSV exceeds the 10,000 row limit.": "El archivo CSV supera el límite de 10,000 filas.",
+    "CSV must be well-formed UTF-8.": "El archivo CSV debe estar codificado correctamente en UTF-8.",
+    "Use printable characters.": "Usa caracteres imprimibles.",
+    "Choose a reference year between 1900 and 2100.": "Elige un año de referencia entre 1900 y 2100.",
+    "Enter the actual effort in minutes.": "Ingresa el esfuerzo real en minutos.",
+    "Enter a reason for deferring this case.": "Ingresa un motivo para diferir este caso.",
+    "Select a policy and a day within the simulation horizon.": "Selecciona una política y un día dentro del horizonte de simulación.",
+    "Select a supported objective.": "Selecciona un objetivo compatible.",
+    "This day was already published using another policy.": "Este día ya fue publicado con otra política.",
+    "The optimized plan is stale. Create and review a new simulation.": "El plan optimizado está desactualizado. Crea y revisa una nueva simulación.",
+    "A selected case is closed or reserved. Create and review a new simulation.": "Un caso seleccionado está cerrado o reservado. Crea y revisa una nueva simulación.",
+    "This day has no available open cases to publish.": "Este día no tiene casos abiertos disponibles para publicar.",
+    "Day 1 was already published using another policy.": "El día 1 ya fue publicado con otra política.",
+    "The selected objective has no feasible cases to publish.": "El objetivo seleccionado no tiene casos viables para publicar.",
+    "This work item is no longer active.": "Este elemento de trabajo ya no está activo.",
+    "Another operator is working on this case.": "Otro operador está trabajando en este caso.",
+    "Refresh the queue before changing this work item.": "Actualiza la cola antes de modificar este elemento de trabajo.",
+    "Please enter a correct username and password. Note that both fields may be case-sensitive.":
+      "Ingresa un usuario y contraseña correctos. Ten en cuenta que ambos campos distinguen mayúsculas y minúsculas.",
+    "This field is required.": "Este campo es obligatorio.",
+    "Enter a valid email address.": "Ingresa una dirección de correo electrónico válida.",
+    "Your old password was entered incorrectly. Please enter it again.":
+      "Tu contraseña actual es incorrecta. Ingrésala nuevamente.",
+    "The two password fields didn’t match.": "Los dos campos de contraseña no coinciden.",
+    "The two password fields didn't match.": "Los dos campos de contraseña no coinciden.",
+    "This password is too common.": "Esta contraseña es demasiado común.",
+    "This password is entirely numeric.": "Esta contraseña es completamente numérica.",
+    "The password is too similar to the username.": "La contraseña es demasiado similar al nombre de usuario.",
+    "The password is too similar to the email address.": "La contraseña es demasiado similar al correo electrónico.",
+    "Your password can’t be too similar to your other personal information.":
+      "Tu contraseña no puede ser demasiado similar a tu otra información personal.",
+    "Your password must contain at least 8 characters.":
+      "Tu contraseña debe contener al menos 8 caracteres.",
+    "Your password can’t be a commonly used password.":
+      "Tu contraseña no puede ser una contraseña de uso común.",
+    "Your password can’t be entirely numeric.":
+      "Tu contraseña no puede ser completamente numérica.",
+    "Queue views": "Vistas de cola",
+    "Impact points versus cases finished on time. Values are listed below.":
+      "Puntos de impacto frente a casos terminados a tiempo. Los valores se muestran abajo.",
+    "Interface language": "Idioma de la interfaz",
+    "Color theme": "Tema de color",
+    "bootstrap_admin": "Administrador inicial creado",
+    "create_user": "Usuario creado",
+    "activate_user": "Usuario activado",
+    "deactivate_user": "Usuario desactivado",
+    "change_role": "Rol actualizado",
+    "reset_password": "Contraseña restablecida",
+    "change_own_password": "Contraseña propia actualizada",
 
     // Common actions & labels
     "Save": "Guardar",
@@ -108,10 +308,6 @@
     "Defer case": "Diferir caso",
     "Actual minutes": "Minutos reales",
     "Deferral reason": "Motivo de diferimiento",
-    "System Status": "Estado del sistema",
-    "Database unavailable": "Base de datos no disponible",
-    "PostgreSQL is not connected": "PostgreSQL no está conectado",
-    "Retry connection": "Reintentar conexión",
 
     // Backlog & Forms
     "Category": "Categoría",
@@ -250,6 +446,10 @@
     "Low risk": "Riesgo bajo",
     "Moderate risk": "Riesgo moderado",
     "High risk": "Riesgo alto",
+    "Historical actual/planned ratios:": "Ratios históricos real/planificado:",
+    "Multiple gaps:": "Múltiples huecos:",
+    "using default ±20% effort uncertainty (no completed execution history yet).":
+      "usando incertidumbre base de ±20% (aún sin historial de ejecución completado).",
     "Fits budget probability": "Probabilidad de ajuste",
     "P50 / P90 / P95 effort": "Esfuerzo P50 / P90 / P95",
     "Expected on-time (P10 worst)": "Esperados a tiempo (P10 peor)",
@@ -347,8 +547,64 @@
     [/^Queue (\d+) — DecisionOps$/, function (_, id) { return "Cola " + id + " — DecisionOps"; }],
     [/^Replan queue (\d+) — DecisionOps$/, function (_, id) { return "Replanificar cola " + id + " — DecisionOps"; }],
     [/^System status — DecisionOps$/, function () { return "Estado del sistema — DecisionOps"; }],
+    [/^System & Database — DecisionOps$/, function () { return "Sistema y base de datos — DecisionOps"; }],
+    [/^Database unavailable — DecisionOps$/, function () { return "Base de datos no disponible — DecisionOps"; }],
     [/^User management — DecisionOps$/, function () { return "Gestión de usuarios — DecisionOps"; }],
     [/^Account security — DecisionOps$/, function () { return "Seguridad de cuenta — DecisionOps"; }],
+    [/^My account — DecisionOps$/, function () { return "Mi cuenta — DecisionOps"; }],
+    [/^Sign in — DecisionOps$/, function () { return "Iniciar sesión — DecisionOps"; }],
+    [/^Initial Administrator Setup — DecisionOps$/, function () { return "Configuración inicial de administrador — DecisionOps"; }],
+    [/^Remote access verification — DecisionOps$/, function () { return "Verificación de acceso remoto — DecisionOps"; }],
+    [/^Queue action — DecisionOps$/, function () { return "Acción de cola — DecisionOps"; }],
+    [/^Access denied — DecisionOps$/, function () { return "Acceso denegado — DecisionOps"; }],
+    [/^Page not found — DecisionOps$/, function () { return "Página no encontrada — DecisionOps"; }],
+    [/^Server error — DecisionOps$/, function () { return "Error del servidor — DecisionOps"; }],
+
+    // System status, Users & Dynamic Backend Messages
+    [
+      /^Read-only operational status for PostgreSQL ([^+]+)\+ connectivity, workspace totals, and opt-in Cloudflare remote access\. Database credentials are never shown in the browser\.$/,
+      function (_, ver) {
+        return "Estado operativo de solo lectura para la conectividad con PostgreSQL " + ver + "+, totales del espacio de trabajo y acceso remoto opcional por Cloudflare. Las credenciales de base de datos nunca se muestran en el navegador.";
+      },
+    ],
+    [/^Connected \(([^)]+)\)$/, function (_, ver) { return "Conectado (" + ver + ")"; }],
+    [/^Workspace accounts \((\d+)\)$/, function (_, n) { return "Cuentas del espacio de trabajo (" + n + ")"; }],
+    [
+      /^Administrator account '([^']+)' created\. Welcome to DecisionOps\.$/,
+      function (_, u) { return "Cuenta de administrador '" + u + "' creada. Bienvenido a DecisionOps."; },
+    ],
+    [
+      /^Account '([^']+)' created successfully\.$/,
+      function (_, u) { return "Cuenta '" + u + "' creada correctamente."; },
+    ],
+    [
+      /^Account '([^']+)' activated\.$/,
+      function (_, u) { return "Cuenta '" + u + "' activada."; },
+    ],
+    [
+      /^Account '([^']+)' deactivated\.$/,
+      function (_, u) { return "Cuenta '" + u + "' desactivada."; },
+    ],
+    [
+      /^Account '([^']+)' updated to (Administrator|Operator)\.$/,
+      function (_, u, r) { return "Cuenta '" + u + "' actualizada a " + (r === "Administrator" ? "Administrador" : "Operador") + "."; },
+    ],
+    [
+      /^Password updated for '([^']+)'\.$/,
+      function (_, u) { return "Contraseña actualizada para '" + u + "'."; },
+    ],
+    [
+      /^This password is too short\. It must contain at least (\d+) characters\.$/,
+      function (_, n) { return "Esta contraseña es demasiado corta. Debe contener al menos " + n + " caracteres."; },
+    ],
+    [
+      /^This plan overlaps shared capacity in queue (\d+)\.(.*)$/,
+      function (_, qid) { return "Este plan se solapa con capacidad compartida en la cola " + qid + "."; },
+    ],
+    [/^(\d+) to (\d+) UTC \((\d+) min\)$/, function (_, a, b, m) { return a + " a " + b + " UTC (" + m + " min)"; }],
+    [/^(.+?) to (.+?) UTC \((\d+) min\)$/, function (_, a, b, m) { return a + " a " + b + " UTC (" + m + " min)"; }],
+    [/^(.+?) planned$/, function (_, ts) { return ts + " planificado"; }],
+    [/^(.+?) logged$/, function (_, ts) { return ts + " registrado"; }],
 
     // Day planning summary & lead paragraphs
     [
@@ -540,17 +796,64 @@
   var applying = false;
   var observer = null;
 
+  function getCsrfToken() {
+    var meta = document.querySelector && document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.getAttribute("content") && meta.getAttribute("content") !== "NOTPROVIDED") {
+      return meta.getAttribute("content");
+    }
+    var m = (document.cookie || "").match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function syncLangToServer(lang) {
+    if (typeof window.fetch !== "function") return;
+    var token = getCsrfToken();
+    if (!token) return;
+    try {
+      window.fetch("/api/v1/ui-preferences/", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": token,
+        },
+        body: JSON.stringify({ language: lang }),
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
   function loadLang() {
+    var root = document.documentElement;
+    var ds = root ? root.dataset || {} : {};
+    var serverLang = ds.defaultLang;
+    var hasUser = Boolean(ds.user);
+    var persisted = ds.prefsPersisted === "1";
+
+    if ((hasUser || persisted) && VALID[serverLang]) {
+      return serverLang;
+    }
     try {
       var saved = window.localStorage.getItem(STORAGE_KEY);
       if (VALID[saved]) return saved;
     } catch (e) {}
+    var cookieMatch = (document.cookie || "").match(/(?:^|;\s*)decisionops_lang=([^;]+)/);
+    if (cookieMatch && VALID[decodeURIComponent(cookieMatch[1])]) {
+      return decodeURIComponent(cookieMatch[1]);
+    }
+    if (VALID[serverLang]) return serverLang;
+    try {
+      var navLang = (window.navigator && window.navigator.language) || "";
+      if (navLang.toLowerCase().indexOf("es") === 0) return "es";
+    } catch (e) {}
     return "en";
   }
 
-  function saveLang(lang) {
+  function saveLang(lang, syncServer) {
     try { window.localStorage.setItem(STORAGE_KEY, lang); } catch (e) {}
     try { document.cookie = "decisionops_lang=" + encodeURIComponent(lang) + "; Path=/; Max-Age=31536000; SameSite=Lax"; } catch (e) {}
+    if (syncServer !== false) {
+      syncLangToServer(lang);
+    }
   }
 
   function t(key, fallback) {
@@ -634,14 +937,18 @@
     }
   }
 
-  function applyLanguage(lang, persist) {
+  function applyLanguage(lang, persist, syncServer) {
     var normalized = VALID[lang] ? lang : "en";
     currentLang = normalized;
     document.documentElement.lang = normalized;
     document.documentElement.dataset.lang = normalized;
-    if (persist) saveLang(normalized);
+    if (persist) saveLang(normalized, syncServer);
     if (typeof document.title === "string") {
-      if (originalTitle === null) originalTitle = document.title;
+      if (originalTitle === null) {
+        originalTitle = document.title === "Base de datos no disponible — DecisionOps"
+          ? "Database unavailable — DecisionOps"
+          : document.title;
+      }
       document.title = normalized === "en" ? originalTitle : translateText(originalTitle, normalized);
     }
     var select = document.getElementById("lang-select");
@@ -691,7 +998,7 @@
     PHRASE_MAP: PHRASE_MAP,
     translateText: translateText,
     getLanguage: function () { return currentLang; },
-    setLanguage: function (lang) { applyLanguage(lang, true); },
+    setLanguage: function (lang, syncServer) { applyLanguage(lang, true, syncServer !== false); },
     t: t,
   };
 
