@@ -46,7 +46,8 @@ TEMPLATES = [{
     "DIRS": [BASE_DIR / "templates"],
     "APP_DIRS": True,
     "OPTIONS": {"context_processors": ["django.contrib.auth.context_processors.auth", "django.template.context_processors.request",
-                                       "django.contrib.messages.context_processors.messages"]},
+                                       "django.contrib.messages.context_processors.messages",
+                                       "operations.ui_prefs.ui_preferences_context"]},
 }]
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"

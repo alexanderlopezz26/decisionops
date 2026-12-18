@@ -132,6 +132,7 @@ namespace DecisionOps.Launcher
             bool testMenu = false;
             string cliDataDir = "";
             string screenshotDir = "";
+            string cliLang = "";
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -147,6 +148,10 @@ namespace DecisionOps.Launcher
                 {
                     screenshotDir = args[++i];
                 }
+                else if (string.Equals(args[i], "--lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    cliLang = args[++i];
+                }
                 else if (string.Equals(args[i], "--data-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
                     cliDataDir = args[++i];
@@ -155,6 +160,10 @@ namespace DecisionOps.Launcher
 
             if (testMenu)
             {
+                if (!string.IsNullOrWhiteSpace(cliLang))
+                {
+                    LauncherUiPrefs.Language = LauncherUiPrefs.NormalizeLanguage(cliLang);
+                }
                 return RunMenuStressTest(screenshotDir);
             }
 
@@ -170,8 +179,11 @@ namespace DecisionOps.Launcher
 
             if (!File.Exists(pythonExe) || !File.Exists(serverScript))
             {
+                LauncherUiPrefs.DetectOsDefault();
                 MessageBox.Show(
-                    "DecisionOps portable package is incomplete.\n\nMissing runtime\\python.exe or app\\decisionops_server.py.\nExtract the complete ZIP archive before launching.",
+                    LauncherUiPrefs.T(
+                        "DecisionOps portable package is incomplete.\n\nMissing runtime\\python.exe or app\\decisionops_server.py.\nExtract the complete ZIP archive before launching.",
+                        "El paquete portable de DecisionOps está incompleto.\n\nFalta runtime\\python.exe o app\\decisionops_server.py.\nExtrae el archivo ZIP completo antes de iniciar."),
                     "DecisionOps",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
@@ -232,19 +244,20 @@ namespace DecisionOps.Launcher
             int invoked = 0;
             var entries = new List<ModernMenuEntry>
             {
-                ModernMenuEntry.Action("Open DecisionOps", "\uE8A7", delegate { invoked++; }, true, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Open DecisionOps", "Abrir DecisionOps"), "\uE8A7", delegate { invoked++; }, true, false),
                 ModernMenuEntry.Separator(),
-                ModernMenuEntry.Action("Application & PostgreSQL Status...", "\uE9D2", delegate { invoked++; }, false, false),
-                ModernMenuEntry.Action("PostgreSQL 18.7+ Profiles...", "\uE968", delegate { invoked++; }, false, false),
-                ModernMenuEntry.Action("User Accounts & Admin...", "\uE77B", delegate { invoked++; }, false, false),
-                ModernMenuEntry.Action("Remote Access (Cloudflare)...", "\uE774", delegate { invoked++; }, false, false),
-                ModernMenuEntry.Action("System Diagnostics...", "\uE9D9", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Application & PostgreSQL Status...", "Estado de aplicación y PostgreSQL..."), "\uE9D2", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("PostgreSQL 18.7+ Profiles...", "Perfiles PostgreSQL 18.7+..."), "\uE968", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("User Accounts & Admin...", "Cuentas de usuario y administrador..."), "\uE77B", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Remote Access (Cloudflare)...", "Acceso remoto (Cloudflare)..."), "\uE774", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Language & Theme...", "Idioma y tema..."), "\uE775", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("System Diagnostics...", "Diagnóstico del sistema..."), "\uE9D9", delegate { invoked++; }, false, false),
                 ModernMenuEntry.Separator(),
-                ModernMenuEntry.Action("Open Data Folder", "\uE8B7", delegate { invoked++; }, false, false),
-                ModernMenuEntry.Action("Open Logs", "\uE8A5", delegate { invoked++; }, false, false),
-                ModernMenuEntry.Action("Restart DecisionOps", "\uE72C", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Open Data Folder", "Abrir carpeta de datos"), "\uE8B7", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Open Logs", "Abrir registros"), "\uE8A5", delegate { invoked++; }, false, false),
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Restart DecisionOps", "Reiniciar DecisionOps"), "\uE72C", delegate { invoked++; }, false, false),
                 ModernMenuEntry.Separator(),
-                ModernMenuEntry.Action("Stop DecisionOps & Exit", "\uE7E8", delegate { invoked++; }, false, true)
+                ModernMenuEntry.Action(LauncherUiPrefs.T("Stop DecisionOps & Exit", "Detener DecisionOps y salir"), "\uE7E8", delegate { invoked++; }, false, true)
             };
 
             using (var menu = new ModernTrayMenu(entries))
@@ -276,7 +289,8 @@ namespace DecisionOps.Launcher
                     if (!string.IsNullOrEmpty(screenshotDir) && cycle < 2)
                     {
                         Directory.CreateDirectory(screenshotDir);
-                        string file = Path.Combine(screenshotDir, dark ? "tray-menu-dark.png" : "tray-menu-light.png");
+                        string suffix = LauncherUiPrefs.Language;
+                        string file = Path.Combine(screenshotDir, (dark ? "tray-menu-dark-" : "tray-menu-light-") + suffix + ".png");
                         menu.SaveRenderToFile(file);
                     }
 
@@ -462,20 +476,22 @@ namespace DecisionOps.Launcher
             AutoScaleMode = AutoScaleMode.Dpi;
             Icon = brandIcon;
 
-            bool dark = NativeTheme.IsWindowsDarkMode();
+            bool dark = LauncherUiPrefs.EffectiveDarkMode();
             BackColor = dark ? Color.FromArgb(11, 17, 32) : Color.FromArgb(244, 246, 251);
 
             _overlay = new Panel { Dock = DockStyle.Fill, BackColor = BackColor };
             _statusLabel = new Label
             {
-                Text = "Starting DecisionOps...",
+                Text = LauncherUiPrefs.T("Starting DecisionOps...", "Iniciando DecisionOps..."),
                 Font = new Font("Segoe UI", 14f, FontStyle.Bold),
                 ForeColor = dark ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42),
                 AutoSize = true
             };
             _detailLabel = new Label
             {
-                Text = "Validating portable runtime, PostgreSQL 18.7+ connection, and local WSGI server.",
+                Text = LauncherUiPrefs.T(
+                    "Validating portable runtime, PostgreSQL 18.7+ connection, and local WSGI server.",
+                    "Validando runtime portable, conexión PostgreSQL 18.7+ y servidor WSGI local."),
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
                 ForeColor = dark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(71, 85, 105),
                 AutoSize = true
@@ -519,10 +535,10 @@ namespace DecisionOps.Launcher
             _overlay.Resize += delegate { LayoutOverlay(); };
 
             Controls.Add(_overlay);
-            HandleCreated += delegate { NativeTheme.ApplyWindowChrome(Handle, NativeTheme.IsWindowsDarkMode(), false); };
+            HandleCreated += delegate { NativeTheme.ApplyWindowChrome(Handle, LauncherUiPrefs.EffectiveDarkMode(), false); };
             Shown += delegate
             {
-                NativeTheme.ApplyWindowChrome(Handle, NativeTheme.IsWindowsDarkMode(), false);
+                NativeTheme.ApplyWindowChrome(Handle, LauncherUiPrefs.EffectiveDarkMode(), false);
                 LayoutOverlay();
             };
             FormClosing += delegate(object s, FormClosingEventArgs e)
@@ -594,8 +610,10 @@ namespace DecisionOps.Launcher
                         else
                         {
                             ShowStatus(
-                                "Local connection interrupted",
-                                "DecisionOps could not reach the local server. Click Retry or inspect diagnostics from the tray icon.",
+                                LauncherUiPrefs.T("Local connection interrupted", "Conexión local interrumpida"),
+                                LauncherUiPrefs.T(
+                                    "DecisionOps could not reach the local server. Click Retry or inspect diagnostics from the tray icon.",
+                                    "DecisionOps no pudo conectar con el servidor local. Pulsa Reintentar conexión o revisa el diagnóstico desde el icono de bandeja."),
                                 true
                             );
                         }
@@ -605,8 +623,10 @@ namespace DecisionOps.Launcher
                 catch (Exception ex)
                 {
                     ShowStatus(
-                        "WebView2 runtime unavailable",
-                        "Embedded desktop view requires Microsoft Edge WebView2 (" + ex.Message + ").",
+                        LauncherUiPrefs.T("WebView2 runtime unavailable", "Runtime WebView2 no disponible"),
+                        LauncherUiPrefs.T(
+                            "Embedded desktop view requires Microsoft Edge WebView2 (" + ex.Message + ").",
+                            "La vista integrada de escritorio requiere Microsoft Edge WebView2 (" + ex.Message + ")."),
                         true
                     );
                     return;
@@ -616,6 +636,37 @@ namespace DecisionOps.Launcher
             if (_webViewReady && !string.IsNullOrEmpty(_targetUrl))
             {
                 _webView.CoreWebView2.Navigate(_targetUrl);
+            }
+        }
+
+        public void SyncUiPreferences(string lang, string theme)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action)delegate { SyncUiPreferences(lang, theme); });
+                return;
+            }
+            bool dark = LauncherUiPrefs.EffectiveDarkMode();
+            BackColor = dark ? Color.FromArgb(11, 17, 32) : Color.FromArgb(244, 246, 251);
+            _overlay.BackColor = BackColor;
+            _statusLabel.ForeColor = dark ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42);
+            _detailLabel.ForeColor = dark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(71, 85, 105);
+            _retryBtn.Text = LauncherUiPrefs.T("Retry Connection", "Reintentar conexión");
+            _configBtn.Text = LauncherUiPrefs.T("PostgreSQL Profiles...", "Perfiles PostgreSQL...");
+            if (IsHandleCreated)
+            {
+                NativeTheme.ApplyWindowChrome(Handle, dark, false);
+            }
+            if (_webViewReady && _webView != null && _webView.CoreWebView2 != null)
+            {
+                string webTheme = theme == "light" || theme == "dark" ? theme : "auto";
+                string js = string.Format(
+                    "if(window.DecisionOpsI18n){{window.DecisionOpsI18n.setLanguage('{0}', false);}}" +
+                    "if(window.DecisionOpsTheme){{window.DecisionOpsTheme.setTheme('{1}', false);}}",
+                    lang == "es" ? "es" : "en",
+                    webTheme
+                );
+                try { _webView.CoreWebView2.ExecuteScriptAsync(js); } catch { }
             }
         }
 
@@ -731,6 +782,7 @@ namespace DecisionOps.Launcher
                 _trayMenu.SetEntries(BuildMenuEntries());
                 _trayMenu.ApplyThemeOverride(LauncherUiPrefs.ThemeOverride());
                 _tray.Text = LauncherUiPrefs.T("DecisionOps (Portable)", "DecisionOps (Portátil)");
+                _mainWindow.SyncUiPreferences(LauncherUiPrefs.Language, LauncherUiPrefs.Theme);
             }
         }
 
@@ -908,7 +960,8 @@ namespace DecisionOps.Launcher
 
         private void ShowHealthDialog()
         {
-            string summary = "Server is not running.";
+            LauncherUiPrefs.Load(_dataDir);
+            string summary = LauncherUiPrefs.T("Server is not running.", "El servidor no está en ejecución.");
             if (_port > 0)
             {
                 try
@@ -933,11 +986,13 @@ namespace DecisionOps.Launcher
                     }
                     else
                     {
-                        summary = "Could not reach local DecisionOps health endpoint.";
+                        summary = LauncherUiPrefs.T(
+                            "Could not reach local DecisionOps health endpoint.",
+                            "No se pudo conectar con el punto de estado local de DecisionOps.");
                     }
                 }
             }
-            MessageBox.Show(summary, "DecisionOps Status", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(summary, LauncherUiPrefs.T("DecisionOps Status", "Estado de DecisionOps"), MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private string FormatHealthJson(string jsonText)
@@ -946,13 +1001,18 @@ namespace DecisionOps.Launcher
             {
                 var doc = _json.Deserialize<Dictionary<string, object>>(jsonText);
                 var sb = new StringBuilder();
-                sb.AppendLine("Status: " + (doc.ContainsKey("status") ? doc["status"] : "unknown"));
-                if (doc.ContainsKey("version")) { sb.AppendLine("PostgreSQL Server: " + doc["version"]); }
-                if (doc.ContainsKey("host") && doc.ContainsKey("port")) { sb.AppendLine("Endpoint: " + doc["host"] + ":" + doc["port"]); }
-                if (doc.ContainsKey("database")) { sb.AppendLine("Database: " + doc["database"]); }
-                if (doc.ContainsKey("user")) { sb.AppendLine("Application Role: " + doc["user"]); }
-                if (doc.ContainsKey("error")) { sb.AppendLine("Detail: " + doc["error"]); }
-                sb.AppendLine("Remote Access: " + (string.IsNullOrEmpty(_activeRemoteUrl) ? "Disabled (loopback only)" : "ACTIVE (" + _activeRemoteUrl + ")"));
+                string rawStatus = doc.ContainsKey("status") ? Convert.ToString(doc["status"]) : "unknown";
+                string statusText = rawStatus == "ok" ? LauncherUiPrefs.T("ok", "activo")
+                    : (rawStatus == "unavailable" ? LauncherUiPrefs.T("unavailable", "no disponible") : rawStatus);
+                sb.AppendLine(LauncherUiPrefs.T("Status: ", "Estado: ") + statusText);
+                if (doc.ContainsKey("version")) { sb.AppendLine(LauncherUiPrefs.T("PostgreSQL Server: ", "Servidor PostgreSQL: ") + doc["version"]); }
+                if (doc.ContainsKey("host") && doc.ContainsKey("port")) { sb.AppendLine(LauncherUiPrefs.T("Endpoint: ", "Punto de conexión: ") + doc["host"] + ":" + doc["port"]); }
+                if (doc.ContainsKey("database")) { sb.AppendLine(LauncherUiPrefs.T("Database: ", "Base de datos: ") + doc["database"]); }
+                if (doc.ContainsKey("user")) { sb.AppendLine(LauncherUiPrefs.T("Application Role: ", "Rol de aplicación: ") + doc["user"]); }
+                if (doc.ContainsKey("error")) { sb.AppendLine(LauncherUiPrefs.T("Detail: ", "Detalle: ") + doc["error"]); }
+                sb.AppendLine(LauncherUiPrefs.T("Remote Access: ", "Acceso remoto: ") + (string.IsNullOrEmpty(_activeRemoteUrl)
+                    ? LauncherUiPrefs.T("Disabled (loopback only)", "Deshabilitado (solo loopback)")
+                    : LauncherUiPrefs.T("ACTIVE (", "ACTIVO (") + _activeRemoteUrl + ")"));
                 return sb.ToString();
             }
             catch { return jsonText; }
@@ -960,11 +1020,12 @@ namespace DecisionOps.Launcher
 
         private void ShowDiagnosticsDialog()
         {
+            LauncherUiPrefs.Load(_dataDir);
             int code;
             string raw = RunBridgeCommand("--diagnostics-json", null, out code);
             MessageBox.Show(
-                string.IsNullOrEmpty(raw) ? "Diagnostics unavailable." : raw,
-                "DecisionOps System Diagnostics",
+                string.IsNullOrEmpty(raw) ? LauncherUiPrefs.T("Diagnostics unavailable.", "Diagnóstico no disponible.") : raw,
+                LauncherUiPrefs.T("DecisionOps System Diagnostics", "Diagnóstico del sistema DecisionOps"),
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information
             );
@@ -972,6 +1033,7 @@ namespace DecisionOps.Launcher
 
         private void OpenProfilesDialog()
         {
+            LauncherUiPrefs.Load(_dataDir);
             using (var form = new PostgresProfilesForm(this))
             {
                 if (form.ShowDialog(_mainWindow) == DialogResult.OK)
@@ -983,6 +1045,7 @@ namespace DecisionOps.Launcher
 
         private void OpenRemoteAccessDialog()
         {
+            LauncherUiPrefs.Load(_dataDir);
             using (var form = new RemoteAccessForm(this))
             {
                 form.ShowDialog(_mainWindow);
@@ -991,6 +1054,7 @@ namespace DecisionOps.Launcher
 
         private void OpenUserAccountsDialog()
         {
+            LauncherUiPrefs.Load(_dataDir);
             using (var form = new UserAccountsForm(this))
             {
                 form.ShowDialog(_mainWindow);
@@ -1019,12 +1083,16 @@ namespace DecisionOps.Launcher
 
             if (string.IsNullOrEmpty(cfExe) || !File.Exists(cfExe))
             {
-                errorOut = "cloudflared.exe was not found. Place signed cloudflared.exe in tools\\ or install Cloudflare Tunnel.";
+                errorOut = LauncherUiPrefs.T(
+                    "cloudflared.exe was not found. Place signed cloudflared.exe in tools\\ or install Cloudflare Tunnel.",
+                    "No se encontró cloudflared.exe. Coloca un binario firmado de cloudflared.exe en tools\\ o instala Cloudflare Tunnel.");
                 return false;
             }
             if (!cfSigned)
             {
-                errorOut = "Refused to launch cloudflared.exe because its Windows Authenticode signature could not be verified as Cloudflare.";
+                errorOut = LauncherUiPrefs.T(
+                    "Refused to launch cloudflared.exe because its Windows Authenticode signature could not be verified as Cloudflare.",
+                    "Se rechazó iniciar cloudflared.exe porque no se pudo verificar su firma Authenticode de Cloudflare en Windows.");
                 return false;
             }
 
@@ -1077,8 +1145,12 @@ namespace DecisionOps.Launcher
             {
                 StopTunnel();
                 errorOut = rateLimited429
-                    ? "Cloudflare Quick Tunnel rate-limited this IP (HTTP 429). Wait a few minutes or configure a Named Tunnel."
-                    : "Could not establish Cloudflare Quick Tunnel. Verify Internet connectivity and retry.";
+                    ? LauncherUiPrefs.T(
+                        "Cloudflare Quick Tunnel rate-limited this IP (HTTP 429). Wait a few minutes or configure a Named Tunnel.",
+                        "Cloudflare Quick Tunnel limitó temporalmente esta IP (HTTP 429). Espera unos minutos o configura un Named Tunnel.")
+                    : LauncherUiPrefs.T(
+                        "Could not establish Cloudflare Quick Tunnel. Verify Internet connectivity and retry.",
+                        "No se pudo establecer Cloudflare Quick Tunnel. Verifica la conexión a Internet e inténtalo de nuevo.");
                 return false;
             }
 
@@ -1092,14 +1164,18 @@ namespace DecisionOps.Launcher
             if (!PushRemoteConfigToServer(true, host, credRecord))
             {
                 StopTunnel();
-                errorOut = "Failed to register remote hostname with local DecisionOps server.";
+                errorOut = LauncherUiPrefs.T(
+                    "Failed to register remote hostname with local DecisionOps server.",
+                    "No se pudo registrar el nombre de host remoto en el servidor local de DecisionOps.");
                 return false;
             }
 
             if (!WaitForPublicTunnelReady(foundUrl, 30000))
             {
                 StopTunnel();
-                errorOut = "Cloudflare tunnel started, but the public HTTPS URL did not respond within 30 seconds.";
+                errorOut = LauncherUiPrefs.T(
+                    "Cloudflare tunnel started, but the public HTTPS URL did not respond within 30 seconds.",
+                    "El túnel de Cloudflare inició, pero la URL HTTPS pública no respondió en 30 segundos.");
                 return false;
             }
 
@@ -1212,7 +1288,7 @@ namespace DecisionOps.Launcher
         public PostgresProfilesForm(DecisionOpsAppContext ctx)
         {
             _ctx = ctx;
-            Text = "PostgreSQL 18.7+ Connection Profiles";
+            Text = LauncherUiPrefs.T("PostgreSQL 18.7+ Connection Profiles", "Perfiles de conexión PostgreSQL 18.7+");
             Width = 540;
             Height = 450;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -1225,19 +1301,19 @@ namespace DecisionOps.Launcher
             _sslBox.SelectedIndex = 0;
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9 };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-            AddRow(layout, 0, "Profile Name:", _nameBox);
-            AddRow(layout, 1, "Host:", _hostBox);
-            AddRow(layout, 2, "Port:", _portBox);
-            AddRow(layout, 3, "Database:", _dbBox);
-            AddRow(layout, 4, "Username:", _userBox);
-            AddRow(layout, 5, "Password:", _passBox);
-            AddRow(layout, 6, "SSL Mode:", _sslBox);
+            AddRow(layout, 0, LauncherUiPrefs.T("Profile Name:", "Nombre del perfil:"), _nameBox);
+            AddRow(layout, 1, LauncherUiPrefs.T("Host:", "Servidor:"), _hostBox);
+            AddRow(layout, 2, LauncherUiPrefs.T("Port:", "Puerto:"), _portBox);
+            AddRow(layout, 3, LauncherUiPrefs.T("Database:", "Base de datos:"), _dbBox);
+            AddRow(layout, 4, LauncherUiPrefs.T("Username:", "Usuario:"), _userBox);
+            AddRow(layout, 5, LauncherUiPrefs.T("Password:", "Contraseña:"), _passBox);
+            AddRow(layout, 6, LauncherUiPrefs.T("SSL Mode:", "Modo SSL:"), _sslBox);
 
             var btnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-            var testBtn = new Button { Text = "Test Connection", Width = 140, Height = 34 };
+            var testBtn = new Button { Text = LauncherUiPrefs.T("Test Connection", "Probar conexión"), Width = 140, Height = 34 };
             testBtn.Click += delegate
             {
                 int code;
@@ -1245,14 +1321,16 @@ namespace DecisionOps.Launcher
                 var parsed = _json.Deserialize<Dictionary<string, object>>(res);
                 if (parsed.ContainsKey("ok") && Convert.ToBoolean(parsed["ok"]))
                 {
-                    _statusLabel.Text = "Connected to PostgreSQL " + parsed["server_version"] + " (" + parsed["database"] + " as " + parsed["user"] + ").";
+                    _statusLabel.Text = LauncherUiPrefs.T(
+                        "Connected to PostgreSQL " + parsed["server_version"] + " (" + parsed["database"] + " as " + parsed["user"] + ").",
+                        "Conectado a PostgreSQL " + parsed["server_version"] + " (" + parsed["database"] + " como " + parsed["user"] + ").");
                 }
                 else
                 {
                     _statusLabel.Text = parsed.ContainsKey("error") ? Convert.ToString(parsed["error"]) : res;
                 }
             };
-            var saveBtn = new Button { Text = "Save & Connect", Width = 140, Height = 34 };
+            var saveBtn = new Button { Text = LauncherUiPrefs.T("Save & Connect", "Guardar y conectar"), Width = 150, Height = 34 };
             saveBtn.Click += delegate
             {
                 int code;
@@ -1267,7 +1345,7 @@ namespace DecisionOps.Launcher
                 DialogResult = DialogResult.OK;
                 Close();
             };
-            var closeBtn = new Button { Text = "Close", Width = 90, Height = 34 };
+            var closeBtn = new Button { Text = LauncherUiPrefs.T("Close", "Cerrar"), Width = 90, Height = 34 };
             closeBtn.Click += delegate { Close(); };
             btnRow.Controls.Add(testBtn);
             btnRow.Controls.Add(saveBtn);
@@ -1276,7 +1354,9 @@ namespace DecisionOps.Launcher
             layout.SetColumnSpan(btnRow, 2);
 
             _statusLabel.MaximumSize = new Size(480, 0);
-            _statusLabel.Text = "Credentials are encrypted locally with Windows DPAPI and stored outside the portable folder.";
+            _statusLabel.Text = LauncherUiPrefs.T(
+                "Credentials are encrypted locally with Windows DPAPI and stored outside the portable folder.",
+                "Las credenciales se cifran localmente con Windows DPAPI y se guardan fuera de la carpeta portable.");
             layout.Controls.Add(_statusLabel, 0, 8);
             layout.SetColumnSpan(_statusLabel, 2);
 
@@ -1316,9 +1396,9 @@ namespace DecisionOps.Launcher
         public RemoteAccessForm(DecisionOpsAppContext ctx)
         {
             _ctx = ctx;
-            Text = "Remote Access (Cloudflare Tunnel)";
-            Width = 560;
-            Height = 360;
+            Text = LauncherUiPrefs.T("Remote Access (Cloudflare Tunnel)", "Acceso remoto (Cloudflare Tunnel)");
+            Width = 580;
+            Height = 365;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -1326,40 +1406,46 @@ namespace DecisionOps.Launcher
             Padding = new Padding(16);
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 155));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
             var intro = new Label
             {
-                Text = "Expose only the local DecisionOps HTTP interface via an opt-in Cloudflare Quick Tunnel protected by a 256-bit DecisionOps credential plus operator login. PostgreSQL is never exposed.",
+                Text = LauncherUiPrefs.T(
+                    "Expose only the local DecisionOps HTTP interface via an opt-in Cloudflare Quick Tunnel protected by a 256-bit DecisionOps credential plus operator login. PostgreSQL is never exposed.",
+                    "Expone únicamente la interfaz HTTP local de DecisionOps mediante un Cloudflare Quick Tunnel opcional protegido por una credencial de 256 bits e inicio de sesión de operador. PostgreSQL nunca se expone."),
                 AutoSize = true,
-                MaximumSize = new Size(500, 0)
+                MaximumSize = new Size(520, 0)
             };
             layout.Controls.Add(intro, 0, 0);
             layout.SetColumnSpan(intro, 2);
 
-            layout.Controls.Add(new Label { Text = "Public HTTPS URL:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+            layout.Controls.Add(new Label { Text = LauncherUiPrefs.T("Public HTTPS URL:", "URL HTTPS pública:"), AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
             layout.Controls.Add(_urlBox, 1, 1);
-            layout.Controls.Add(new Label { Text = "256-bit Credential:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 2);
+            layout.Controls.Add(new Label { Text = LauncherUiPrefs.T("256-bit Credential:", "Credencial de 256 bits:"), AutoSize = true, Anchor = AnchorStyles.Left }, 0, 2);
             layout.Controls.Add(_credBox, 1, 2);
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-            var startBtn = new Button { Text = "Start Quick Tunnel", Width = 145, Height = 36 };
-            var copyUrlBtn = new Button { Text = "Copy URL", Width = 95, Height = 36 };
-            var copyCredBtn = new Button { Text = "Copy Key", Width = 95, Height = 36 };
-            var stopBtn = new Button { Text = "Stop & Revoke", Width = 125, Height = 36 };
+            var startBtn = new Button { Text = LauncherUiPrefs.T("Start Quick Tunnel", "Iniciar túnel rápido"), Width = 155, Height = 36 };
+            var copyUrlBtn = new Button { Text = LauncherUiPrefs.T("Copy URL", "Copiar URL"), Width = 100, Height = 36 };
+            var copyCredBtn = new Button { Text = LauncherUiPrefs.T("Copy Key", "Copiar clave"), Width = 105, Height = 36 };
+            var stopBtn = new Button { Text = LauncherUiPrefs.T("Stop & Revoke", "Detener y revocar"), Width = 140, Height = 36 };
 
             startBtn.Click += delegate
             {
                 startBtn.Enabled = false;
-                _statusLabel.Text = "Starting cloudflared (HTTP/2), awaiting tunnel registration and live HTTPS probe...";
+                _statusLabel.Text = LauncherUiPrefs.T(
+                    "Starting cloudflared (HTTP/2), awaiting tunnel registration and live HTTPS probe...",
+                    "Iniciando cloudflared (HTTP/2), esperando registro del túnel y comprobación HTTPS en vivo...");
                 Application.DoEvents();
                 string url, cred, err;
                 if (_ctx.StartQuickTunnel(out url, out cred, out err))
                 {
                     _urlBox.Text = url;
                     _credBox.Text = cred;
-                    _statusLabel.Text = "Remote access verified and ready over HTTPS.";
+                    _statusLabel.Text = LauncherUiPrefs.T(
+                        "Remote access verified and ready over HTTPS.",
+                        "Acceso remoto verificado y listo por HTTPS.");
                 }
                 else
                 {
@@ -1367,8 +1453,22 @@ namespace DecisionOps.Launcher
                 }
                 startBtn.Enabled = true;
             };
-            copyUrlBtn.Click += delegate { if (!string.IsNullOrEmpty(_urlBox.Text)) { Clipboard.SetText(_urlBox.Text); } };
-            copyCredBtn.Click += delegate { if (!string.IsNullOrEmpty(_credBox.Text)) { Clipboard.SetText(_credBox.Text); } };
+            copyUrlBtn.Click += delegate
+            {
+                if (!string.IsNullOrEmpty(_urlBox.Text))
+                {
+                    Clipboard.SetText(_urlBox.Text);
+                    _statusLabel.Text = LauncherUiPrefs.T("Public URL copied to clipboard.", "URL pública copiada al portapapeles.");
+                }
+            };
+            copyCredBtn.Click += delegate
+            {
+                if (!string.IsNullOrEmpty(_credBox.Text))
+                {
+                    Clipboard.SetText(_credBox.Text);
+                    _statusLabel.Text = LauncherUiPrefs.T("Remote access key copied to clipboard.", "Clave de acceso remoto copiada al portapapeles.");
+                }
+            };
             stopBtn.Click += delegate
             {
                 _ctx.StopTunnel();
@@ -1376,7 +1476,9 @@ namespace DecisionOps.Launcher
                 _ctx.InvokeBridge("--remote-revoke-credential", null, out code);
                 _urlBox.Text = "";
                 _credBox.Text = "";
-                _statusLabel.Text = "Remote tunnel stopped and credential revoked.";
+                _statusLabel.Text = LauncherUiPrefs.T(
+                    "Remote tunnel stopped and credential revoked.",
+                    "Túnel remoto detenido y credencial revocada.");
             };
 
             actions.Controls.Add(startBtn);
@@ -1386,12 +1488,12 @@ namespace DecisionOps.Launcher
             layout.Controls.Add(actions, 0, 3);
             layout.SetColumnSpan(actions, 2);
 
-            _statusLabel.MaximumSize = new Size(500, 0);
+            _statusLabel.MaximumSize = new Size(520, 0);
             _urlBox.Text = _ctx.ActiveRemoteUrl;
             _credBox.Text = _ctx.ActiveRemoteCredential;
             _statusLabel.Text = string.IsNullOrEmpty(_ctx.ActiveRemoteUrl)
-                ? "Remote access is currently disabled (loopback only)."
-                : "Remote access is active.";
+                ? LauncherUiPrefs.T("Remote access is currently disabled (loopback only).", "El acceso remoto está deshabilitado actualmente (solo loopback).")
+                : LauncherUiPrefs.T("Remote access is active.", "El acceso remoto está activo.");
             layout.Controls.Add(_statusLabel, 0, 4);
             layout.SetColumnSpan(_statusLabel, 2);
 
@@ -1408,41 +1510,45 @@ namespace DecisionOps.Launcher
         private readonly TextBox _emailBox = new TextBox();
         private readonly TextBox _passBox = new TextBox { UseSystemPasswordChar = true };
         private readonly ComboBox _roleBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly CheckBox _resetCheck = new CheckBox { Text = "Reset password if username already exists", AutoSize = true };
+        private readonly CheckBox _resetCheck = new CheckBox { Text = LauncherUiPrefs.T("Reset password if username already exists", "Restablecer contraseña si el usuario ya existe"), AutoSize = true };
         private readonly Label _statusLabel = new Label { AutoSize = true };
 
         public UserAccountsForm(DecisionOpsAppContext ctx)
         {
             _ctx = ctx;
-            Text = "DecisionOps User Accounts & Admin Recovery";
-            Width = 540;
-            Height = 490;
+            Text = LauncherUiPrefs.T("DecisionOps User Accounts & Admin Recovery", "Cuentas de usuario y recuperación de administrador de DecisionOps");
+            Width = 560;
+            Height = 495;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.Dpi;
             Padding = new Padding(16);
 
-            _roleBox.Items.AddRange(new object[] { "admin", "operator" });
+            _roleBox.Items.AddRange(new object[]
+            {
+                LauncherUiPrefs.T("Administrator", "Administrador"),
+                LauncherUiPrefs.T("Operator", "Operador")
+            });
             _roleBox.SelectedIndex = 0;
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 9 };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 125));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-            layout.Controls.Add(new Label { Text = "Existing Users:", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 0);
+            layout.Controls.Add(new Label { Text = LauncherUiPrefs.T("Existing Users:", "Usuarios existentes:"), AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Top }, 0, 0);
             layout.Controls.Add(_usersList, 1, 0);
 
-            AddRow(layout, 1, "Username:", _userBox);
-            AddRow(layout, 2, "Email (opt):", _emailBox);
-            AddRow(layout, 3, "Role:", _roleBox);
-            AddRow(layout, 4, "Password:", _passBox);
+            AddRow(layout, 1, LauncherUiPrefs.T("Username:", "Usuario:"), _userBox);
+            AddRow(layout, 2, LauncherUiPrefs.T("Email (opt):", "Correo (opc.):"), _emailBox);
+            AddRow(layout, 3, LauncherUiPrefs.T("Role:", "Rol:"), _roleBox);
+            AddRow(layout, 4, LauncherUiPrefs.T("Password:", "Contraseña:"), _passBox);
             layout.Controls.Add(_resetCheck, 1, 5);
 
             var btnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-            var createBtn = new Button { Text = "Create / Update Account", Width = 185, Height = 34 };
-            var refreshBtn = new Button { Text = "Refresh", Width = 95, Height = 34 };
-            var closeBtn = new Button { Text = "Close", Width = 90, Height = 34 };
+            var createBtn = new Button { Text = LauncherUiPrefs.T("Create / Update Account", "Crear / actualizar cuenta"), Width = 195, Height = 34 };
+            var refreshBtn = new Button { Text = LauncherUiPrefs.T("Refresh", "Actualizar"), Width = 95, Height = 34 };
+            var closeBtn = new Button { Text = LauncherUiPrefs.T("Close", "Cerrar"), Width = 90, Height = 34 };
 
             createBtn.Click += delegate
             {
@@ -1450,7 +1556,7 @@ namespace DecisionOps.Launcher
                 {
                     { "username", _userBox.Text.Trim() },
                     { "email", _emailBox.Text.Trim() },
-                    { "role", Convert.ToString(_roleBox.SelectedItem) },
+                    { "role", _roleBox.SelectedIndex == 0 ? "admin" : "operator" },
                     { "password", _passBox.Text },
                     { "reset_existing", _resetCheck.Checked }
                 };
@@ -1461,7 +1567,11 @@ namespace DecisionOps.Launcher
                     var parsed = _json.Deserialize<Dictionary<string, object>>(res);
                     if (parsed.ContainsKey("ok") && Convert.ToBoolean(parsed["ok"]))
                     {
-                        _statusLabel.Text = "Account saved (" + parsed["action"] + "): " + parsed["username"];
+                        string actionRaw = Convert.ToString(parsed["action"]);
+                        string actionLabel = actionRaw == "password_reset"
+                            ? LauncherUiPrefs.T("password reset", "contraseña restablecida")
+                            : LauncherUiPrefs.T("created", "creada");
+                        _statusLabel.Text = LauncherUiPrefs.T("Account saved (", "Cuenta guardada (") + actionLabel + "): " + parsed["username"];
                         _passBox.Text = "";
                         LoadUsers();
                     }
@@ -1472,7 +1582,9 @@ namespace DecisionOps.Launcher
                 }
                 catch
                 {
-                    _statusLabel.Text = string.IsNullOrEmpty(res) ? "Could not reach DecisionOps user bridge." : res;
+                    _statusLabel.Text = string.IsNullOrEmpty(res)
+                        ? LauncherUiPrefs.T("Could not reach DecisionOps user bridge.", "No se pudo conectar con el puente de usuarios de DecisionOps.")
+                        : res;
                 }
             };
             refreshBtn.Click += delegate { LoadUsers(); };
@@ -1484,8 +1596,10 @@ namespace DecisionOps.Launcher
             layout.Controls.Add(btnRow, 0, 6);
             layout.SetColumnSpan(btnRow, 2);
 
-            _statusLabel.MaximumSize = new Size(480, 0);
-            _statusLabel.Text = "Passwords are validated by Django security policies and stored hashed in PostgreSQL.";
+            _statusLabel.MaximumSize = new Size(500, 0);
+            _statusLabel.Text = LauncherUiPrefs.T(
+                "Passwords are validated by Django security policies and stored hashed in PostgreSQL.",
+                "Las contraseñas se validan con las políticas de seguridad de Django y se guardan con hash en PostgreSQL.");
             layout.Controls.Add(_statusLabel, 0, 7);
             layout.SetColumnSpan(_statusLabel, 2);
 
@@ -1508,13 +1622,20 @@ namespace DecisionOps.Launcher
                     {
                         foreach (Dictionary<string, object> u in users)
                         {
-                            string active = Convert.ToBoolean(u["is_active"]) ? "Active" : "Disabled";
-                            _usersList.Items.Add(string.Format("{0}  [{1} / {2}]", u["username"], u["role"], active));
+                            string active = Convert.ToBoolean(u["is_active"])
+                                ? LauncherUiPrefs.T("Active", "Activo")
+                                : LauncherUiPrefs.T("Disabled", "Deshabilitado");
+                            string roleLabel = string.Equals(Convert.ToString(u["role"]), "admin", StringComparison.OrdinalIgnoreCase)
+                                ? LauncherUiPrefs.T("Administrator", "Administrador")
+                                : LauncherUiPrefs.T("Operator", "Operador");
+                            _usersList.Items.Add(string.Format("{0}  [{1} / {2}]", u["username"], roleLabel, active));
                         }
                     }
                     if (_usersList.Items.Count == 0)
                     {
-                        _usersList.Items.Add("(No accounts yet — create an initial Administrator below or via /setup/)");
+                        _usersList.Items.Add(LauncherUiPrefs.T(
+                            "(No accounts yet — create an initial Administrator below or via /setup/)",
+                            "(Aún no hay cuentas — crea un Administrador inicial abajo o mediante /setup/)"));
                     }
                 }
                 else
@@ -1524,7 +1645,9 @@ namespace DecisionOps.Launcher
             }
             catch
             {
-                _statusLabel.Text = "Could not load users. Verify PostgreSQL 18.7+ connection first.";
+                _statusLabel.Text = LauncherUiPrefs.T(
+                    "Could not load users. Verify PostgreSQL 18.7+ connection first.",
+                    "No se pudieron cargar los usuarios. Verifica primero la conexión con PostgreSQL 18.7+.");
             }
         }
 
@@ -1570,7 +1693,7 @@ namespace DecisionOps.Launcher
         private bool? _themeOverride;
         private DateTime _lastDismissUtc = DateTime.MinValue;
 
-        private const int MenuWidth = 290;
+        private const int MenuWidth = 336;
         private const int PaddingX = 8;
         private const int PaddingY = 8;
         private const int ItemHeight = 36;
@@ -1804,6 +1927,22 @@ namespace DecisionOps.Launcher
         public static string Language = "en";
         public static string Theme = "system";
 
+        public static void DetectOsDefault()
+        {
+            try
+            {
+                string iso = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+                Language = string.Equals(iso, "es", StringComparison.OrdinalIgnoreCase) ? "es" : "en";
+            }
+            catch { Language = "en"; }
+        }
+
+        public static bool EffectiveDarkMode()
+        {
+            bool? ov = ThemeOverride();
+            return ov.HasValue ? ov.Value : NativeTheme.IsWindowsDarkMode();
+        }
+
         public static string NormalizeLanguage(string value)
         {
             return string.Equals((value ?? "").Trim(), "es", StringComparison.OrdinalIgnoreCase) ? "es" : "en";
@@ -1832,7 +1971,11 @@ namespace DecisionOps.Launcher
             try
             {
                 string path = Path.Combine(dataDir, "config", "ui-preferences.json");
-                if (!File.Exists(path)) { return; }
+                if (!File.Exists(path))
+                {
+                    DetectOsDefault();
+                    return;
+                }
                 var ser = new JavaScriptSerializer();
                 var map = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
                 if (map == null) { return; }
@@ -1851,11 +1994,18 @@ namespace DecisionOps.Launcher
                 string path = Path.Combine(cfgDir, "ui-preferences.json");
                 string tmp = path + ".tmp";
                 var ser = new JavaScriptSerializer();
-                var map = new Dictionary<string, string>
+                Dictionary<string, object> map = null;
+                try
                 {
-                    { "language", NormalizeLanguage(Language) },
-                    { "theme", NormalizeTheme(Theme) }
-                };
+                    if (File.Exists(path))
+                    {
+                        map = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
+                    }
+                }
+                catch { }
+                if (map == null) { map = new Dictionary<string, object>(); }
+                map["language"] = NormalizeLanguage(Language);
+                map["theme"] = NormalizeTheme(Theme);
                 File.WriteAllText(tmp, ser.Serialize(map), Encoding.UTF8);
                 if (File.Exists(path)) { File.Delete(path); }
                 File.Move(tmp, path);

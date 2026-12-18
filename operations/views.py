@@ -725,6 +725,26 @@ class WorkspaceLoginView(LoginView):
             return redirect("initial-setup")
         return super().dispatch(request, *args, **kwargs)
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        from .ui_prefs import get_ui_preferences, save_ui_preferences
+
+        uname = self.request.user.get_username()
+        prefs = get_ui_preferences(username=uname)
+        save_ui_preferences(
+            language=str(prefs["language"]),
+            theme=str(prefs["theme_disk"]),
+            username=uname,
+        )
+        response.set_cookie(
+            "decisionops_lang",
+            str(prefs["language"]),
+            max_age=31536000,
+            path="/",
+            samesite="Lax",
+        )
+        return response
+
 
 @require_http_methods(["GET", "POST"])
 def initial_setup(request):
@@ -852,3 +872,55 @@ def account_security(request):
         "form": form,
         "is_admin": is_workspace_admin(request.user),
     })
+
+
+@require_http_methods(["GET", "POST"])
+def api_ui_preferences(request):
+    """Read or persist local & per-user language/theme preferences shared with the desktop launcher."""
+    from .ui_prefs import VALID_LANGUAGES, get_ui_preferences, save_ui_preferences
+
+    username = ""
+    try:
+        if getattr(request, "user", None) is not None and request.user.is_authenticated:
+            username = request.user.get_username()
+    except Exception:
+        username = ""
+
+    if request.method == "GET":
+        prefs = get_ui_preferences(username=username)
+        return JsonResponse({
+            "language": prefs["language"],
+            "theme": prefs["theme"],
+            "theme_disk": prefs["theme_disk"],
+            "persisted": prefs["persisted"],
+            "user": username,
+        })
+
+    try:
+        payload = json.loads((request.body or b"{}").decode("utf-8"))
+        if not isinstance(payload, dict):
+            return JsonResponse({"error": "Expected a JSON object.", "code": "invalid_json"}, status=400)
+    except (UnicodeDecodeError, ValueError):
+        return JsonResponse({"error": "Expected a JSON object.", "code": "invalid_json"}, status=400)
+
+    lang = payload.get("language")
+    theme = payload.get("theme")
+    if lang is not None and str(lang).strip().lower() not in VALID_LANGUAGES:
+        return JsonResponse({"error": "Unsupported language.", "code": "invalid_language"}, status=400)
+
+    saved = save_ui_preferences(language=lang, theme=theme, username=username)
+    response = JsonResponse({
+        "language": saved["language"],
+        "theme": saved["theme"],
+        "theme_disk": saved["theme_disk"],
+        "persisted": True,
+        "user": username,
+    })
+    response.set_cookie(
+        "decisionops_lang",
+        str(saved["language"]),
+        max_age=31536000,
+        path="/",
+        samesite="Lax",
+    )
+    return response

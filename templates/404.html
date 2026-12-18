@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Page not found — DecisionOps{% endblock %}
+{% block content %}
+<section class="panel sign-in">
+  <h1>Page not found</h1>
+  <div class="notice notice-warn" role="alert">
+    <p>The requested page or resource does not exist in this workspace.</p>
+  </div>
+  <p class="lead">Check the address or return to the backlog to continue working.</p>
+  <a class="button" href="{% url 'backlog' %}">Back to backlog</a>
+</section>
+{% endblock %}

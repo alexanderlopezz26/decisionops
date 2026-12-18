@@ -1,9 +1,10 @@
 {% load static %}
 <!doctype html>
-<html lang="en">
+<html lang="{{ ui_lang|default:'en' }}" data-default-lang="{{ ui_lang|default:'en' }}" data-default-theme="{{ ui_theme|default:'auto' }}" data-prefs-persisted="{{ ui_prefs_persisted|default:'0' }}" data-user="{{ ui_username|default:'' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}DecisionOps{% endblock %}</title>
   <link rel="icon" type="image/png" href="{% static 'operations/favicon.png' %}">
   <link rel="stylesheet" href="{% static 'operations/site.css' %}">

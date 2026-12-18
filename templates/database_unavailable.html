@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
-{% block title %}Database unavailable — DecisionOps{% endblock %}
+{% block title %}{% if ui_lang == 'es' %}Base de datos no disponible — DecisionOps{% else %}Database unavailable — DecisionOps{% endif %}{% endblock %}
 {% block content %}
 <section class="panel sign-in">
-  <h1>PostgreSQL unavailable</h1>
+  <h1 data-i18n="db.unavailable.heading">{% if ui_lang == 'es' %}PostgreSQL no disponible{% else %}PostgreSQL unavailable{% endif %}</h1>
   <div class="notice notice-danger" role="alert">
-    <p>DecisionOps could not reach its configured PostgreSQL 18.7+ database.</p>
+    <p data-i18n="db.unavailable.message">{% if ui_lang == 'es' %}DecisionOps no pudo conectar con su base de datos PostgreSQL 18.7+ configurada.{% else %}DecisionOps could not reach its configured PostgreSQL 18.7+ database.{% endif %}</p>
   </div>
-  <p class="lead">Open the DecisionOps Windows tray menu and select <strong>PostgreSQL 18.7+ Profiles</strong> or <strong>System Diagnostics</strong> to verify the database service and connection profile.</p>
-  <a class="button" href="/">Retry connection</a>
+  <p class="lead" data-i18n="db.unavailable.hint">{% if ui_lang == 'es' %}Abre el menú de bandeja de DecisionOps en Windows y selecciona Perfiles PostgreSQL 18.7+ o Diagnóstico del sistema para verificar el servicio de base de datos y el perfil de conexión.{% else %}Open the DecisionOps Windows tray menu and select PostgreSQL 18.7+ Profiles or System Diagnostics to verify the database service and connection profile.{% endif %}</p>
+  <a class="button" href="/" data-i18n="db.unavailable.retry">{% if ui_lang == 'es' %}Reintentar conexión{% else %}Retry connection{% endif %}</a>
 </section>
 {% endblock %}
