@@ -6,7 +6,6 @@ from operations.accounts import (
     bootstrap_initial_admin,
     change_user_role,
     create_workspace_user,
-    reset_user_password,
     toggle_user_active,
 )
 from operations.models import AuditEvent

@@ -17,7 +17,6 @@ from operations.analytics import (
 from operations.day_planning import day_plans
 from operations.decision import SLA_AWARE, CaseInput, case_sla_status, rank
 from operations.ingestion import import_csv
-from operations.models import SimulationComparison, WorkItem
 from operations.simulation import compare_backlog
 from operations.work_queue import publish_day, update_item
 

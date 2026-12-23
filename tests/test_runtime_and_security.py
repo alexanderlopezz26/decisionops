@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 import pytest
 from django.db.utils import OperationalError
-from django.test import override_settings
 from django.urls import reverse
 
 from decisionops_server import _ControlMiddleware

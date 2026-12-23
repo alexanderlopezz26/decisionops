@@ -4,7 +4,6 @@ import math
 from random import Random
 from statistics import mean, stdev
 
-from django.db.models import F
 
 from .day_planning import day_plans
 from .decision import case_sla_status

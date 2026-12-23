@@ -6,3 +6,17 @@ testpaths = ["tests"]
 [tool.coverage.run]
 branch = true
 source = ["operations"]
+
+[tool.ruff]
+exclude = [
+    ".git",
+    ".venv",
+    ".pgdata",
+    "artifacts",
+    "dist",
+    "staticfiles",
+    "__pycache__",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F"]

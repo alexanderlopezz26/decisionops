@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to **DecisionOps** are documented in this file. Prebuilt Windows x64 portable archives are published under [GitHub Releases](https://github.com/alexanderlopezz26/decisionops/releases).
+
+## v0.4.1 — 2026-12-23
+
+### Added
+- MIT `LICENSE`, `SECURITY.md`, `.gitattributes`, Ruff configuration in `pyproject.toml`, and automated tag-triggered Windows x64 portable release workflow (`.github/workflows/release.yml`).
+- Explicit build-time guard in `scripts/build_portable_windows.ps1` preventing internal development documents or `.github` metadata from entering the portable payload.
+- Bilingual `README.md` (Spanish) and `README.en.md` (English) with Mermaid architecture diagram, verified `/api/v1/` endpoints, and empirical UCI ServiceNow benchmark results.
+
+### Improved
+- Added `ruff check .` to CI and updated `actions/upload-artifact` to `v7`.
+
+## v0.4.0 — 2026-12-18
+
+### Added / Improved
+- Full ES / EN internationalization across the Django UI, localized HTTP 503 recovery, and native Windows tray launcher (`DecisionOps.exe`).
+
+## v0.3.0 — 2026-12-17
+
+### Added / Improved
+- `sla_aware` v1 policy (5.3× SLA met on synthetic seed-7; 18× on-time cases on real UCI ServiceNow incidents).
+- Solver-grounded explainability & counterfactuals, capacity sensitivity (-20%..+20%), calibrated LogNormal Monte Carlo risk simulation, and exact Branch-and-Bound multi-window replanning (0.24 ms p95 on 12 cases × 4 windows).
+- Self-contained Windows x64 portable package (`DecisionOps-Portable-Windows-x64.zip`).

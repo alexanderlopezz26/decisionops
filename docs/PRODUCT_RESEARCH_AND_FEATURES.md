@@ -1,26 +1,23 @@
-# Product Research, Prioritization & Feature Documentation
+# Scheduling Architecture, Benchmarks & Feature Documentation
 
-## 1. Market & Competitor Analysis
+## 1. Local-First Design Positioning
 
-Sources consulted (2025–2026): official product documentation (Timefold, Nextmv, FICO), G2 / Capterra / Gartner peer reviews, technical communities (Reddit), and Operations Research literature on SLA-aware scheduling.
+DecisionOps is engineered as a **local-first, deterministic** operational workload scheduler, simulator, and execution audit platform powered by Django, PostgreSQL 18, and exact optimization algorithms:
 
-| Dimension | Nextmv (DecisionOps) | Timefold (ex-OptaPlanner) | FICO Decision Management | DecisionOps (This Project) |
-| --- | --- | --- | --- | --- |
-| **Core Focus** | DecisionOps CI/CD for custom OR models | Constraint solver for routing & shift scheduling | Enterprise credit/risk rules + optimization | Local-first SLA workload scheduling, simulation & execution audit |
-| **UX / Barrier** | Developer SDK/CLI; requires coding | Java/Kotlin developer-centric | Steep learning curve; fragmented modules | Self-service web UI + JSON API + Windows portable |
-| **Explainability** | Experiment diffs; custom per model | Score analysis / constraint justification logs | Rule tracing (enterprise) | Deterministic per-case justification + counterfactuals for excluded cases |
-| **What-If & Risk** | Scenario testing framework | Replanning patches | Simulation (enterprise tier) | Instant capacity sensitivity (-20%..+20%) + Monte Carlo stress test calibrated from actuals |
-| **Pricing** | Usage-based cloud tiers | Apache 2.0 core + paid Enterprise scaling | High custom enterprise contracts | $0 local/self-hosted, zero paid APIs |
-| **Recurring Market Pain Points** | Requires engineering team | Enterprise profiling/scaling paywalled | High TCO, rigid rules | Addresses black-box distrust, rigid scoring, and deterministic blind spots |
+| Dimension | Cloud-Only Enterprise OR Suites | **DecisionOps (Local-First)** |
+| --- | --- | --- |
+| **UX & Accessibility** | Developer-only SDKs or complex enterprise modules | **Self-service web UI + JSON API + Windows portable launcher** |
+| **Explainability** | Opaque scoring or post-hoc narratives | **Deterministic per-case solver justifications & counterfactuals** |
+| **What-If & Risk** | Static single-point plans | **Capacity sensitivity (-20%..+20%) + Monte Carlo stress test calibrated from actuals** |
+| **Execution model** | External cloud dependency | **100% local/self-hosted PostgreSQL**, zero paid APIs |
 
-### Market-Driven Opportunities Prioritized
+### Key Capabilities Delivered
 
-- **P0 — `sla_aware` v1 Policy**: Fixed the documented defect where `weighted` v1 gave identical maximum urgency to already-breached cases and rescuable at-risk cases (4.12% SLA met in normal seed-7, 1.9% on real UCI ServiceNow incidents).
-- **P1 — Solver-Grounded Explainability & Counterfactuals**: Directly answers the #1 complaint in G2/Capterra/Reddit scheduling reviews ("why was this chosen, why was that dropped, what would change it?") without post-hoc LLM hallucinations.
-- **P1 — Capacity Sensitivity, Historical Calibration & Monte Carlo Stress Test**: Uses recorded `WorkItem.actual_minutes / planned_minutes` per category to quantify real execution risk (budget-fit probability, P50/P90/P95 effort, P10 worst-case on-time count).
-- **P1 — Exact Branch-and-Bound Multi-Window Replanning**: Eliminated exponential brute-force bottleneck, cutting p95 from **96.58 ms** (8 cases × 3 windows) to **0.24 ms** (12 cases × 4 windows) while preserving 100% exact optimality verified against the independent permutation oracle.
-- **P2 — Real Public Dataset Evaluation**: Validated against 24,918 real ServiceNow incidents (UCI #498, CC BY 4.0). See [DATASETS.md](DATASETS.md).
-- **P3 (Excluded per Ponytail)**: Custom rule DSL editor, LLM explanation wrapper, multi-tenant cloud billing — omitted to preserve zero-dependency reliability and deterministic auditability.
+- **`sla_aware` v1 Policy**: Resolves the classic weighted-scoring defect where already-breached cases crowd out rescuable at-risk cases (lifting SLA met from 4.12% to 22.00% on synthetic seed-7 and from 1.9% to 20.0% on real UCI ServiceNow incidents).
+- **Solver-Grounded Explainability & Counterfactuals**: Explains why every case entered or was excluded from a day plan (capacity, deadline infeasibility, or displacement margin) without LLM hallucinations.
+- **Capacity Sensitivity, Historical Calibration & Monte Carlo Stress Test**: Uses recorded `WorkItem.actual_minutes / planned_minutes` per category to quantify real execution risk (budget-fit probability, P50/P90/P95 effort, P10 worst-case on-time count).
+- **Exact Branch-and-Bound Multi-Window Replanning**: Cuts p95 latency from **96.58 ms** (8 cases × 3 windows) to **0.24 ms** (12 cases × 4 windows) while preserving 100% exact optimality verified against an independent permutation oracle.
+- **Real Public Dataset Evaluation**: Validated against 24,918 real ServiceNow incidents (UCI #498, CC BY 4.0). See [DATASETS.md](DATASETS.md).
 
 ---
 
