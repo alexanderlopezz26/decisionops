@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}First-day capacity — DecisionOps{% endblock %}
 {% block content %}
 <div class="heading">
@@ -10,6 +11,22 @@
   <div class="notice notice-warn" role="status"><p>{{ limit_message }}</p></div>
 {% else %}
   <form class="panel fields" method="get">{{ form.as_p }}<button>Compare capacity</button></form>
+  <section class="panel" data-whatif-widget data-whatif-endpoint="{% url 'api-day-plan-what-if' comparison.pk %}">
+    <div class="heading">
+      <h2>Live What-If capacity slider</h2>
+      <span class="badge badge-info" data-whatif-cap>{{ selected_capacity }} min</span>
+    </div>
+    <label for="whatif-slider">Adjust daily capacity (minutes) without reloading</label>
+    <input id="whatif-slider" type="range" min="30" max="1440" step="15" value="{{ selected_capacity }}" data-whatif-slider>
+    <p class="cell-sub" data-whatif-status aria-live="polite">Move the slider to evaluate strategies in real time.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Strategy</th><th scope="col">Impact</th><th scope="col">Cases</th><th scope="col">On time</th><th scope="col">Minutes</th></tr></thead>
+        <tbody data-whatif-body></tbody>
+      </table>
+    </div>
+  </section>
+  <script defer src="{% static 'operations/planner.js' %}"></script>
   {% if impact_change is not None %}
     <div class="notice" role="status"><p>Changing the capacity changes the maximum impact by <strong>{{ impact_change }} points</strong>.</p></div>
   {% endif %}

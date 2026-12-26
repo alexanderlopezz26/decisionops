@@ -290,6 +290,53 @@ def day_planning(request, pk):
 
 
 @login_required
+@require_GET
+def import_template_csv(request):
+    from operations.management.commands.bootstrap_web import SAMPLE_CSV
+
+    response = HttpResponse(SAMPLE_CSV, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="decisionops-template.csv"'
+    return response
+
+
+@api_access
+@require_GET
+def api_day_plan_what_if(request, pk):
+    comparison = get_object_or_404(SimulationComparison.objects.only("id", "as_of", "daily_capacity", "input_snapshot"), pk=pk)
+    raw_cap = (request.GET.get("capacity") or "").strip()
+    try:
+        capacity = int(raw_cap) if raw_cap else comparison.daily_capacity
+    except ValueError:
+        return JsonResponse({"error": "Capacity must be a positive integer."}, status=400)
+    if not 1 <= capacity <= 10_000:
+        return JsonResponse({"error": "Capacity must be between 1 and 10000 minutes."}, status=400)
+    try:
+        cases = snapshot_cases(comparison.input_snapshot)
+        plans = day_plans(cases, comparison.as_of, capacity)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "comparison_id": comparison.pk,
+            "capacity": capacity,
+            "gain_over_fifo": plans[2].impact - plans[0].impact,
+            "shortfall": max(0, sum(case.effort for case in cases) - capacity),
+            "plans": [
+                {
+                    "key": p.key,
+                    "strategy": p.strategy,
+                    "impact": p.impact,
+                    "cases": len(p.selected),
+                    "on_time": p.on_time,
+                    "minutes": p.minutes,
+                }
+                for p in plans
+            ],
+        }
+    )
+
+
+@login_required
 @require_POST
 def publish_day_plan(request, pk):
     get_object_or_404(SimulationComparison.objects.only("id"), pk=pk)

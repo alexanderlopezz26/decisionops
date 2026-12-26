@@ -17,6 +17,7 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", views.backlog, name="backlog"),
     path("imports/", views.imports, name="imports"),
+    path("imports/template/", views.import_template_csv, name="import-template"),
     path("imports/<int:pk>/", views.import_detail, name="import-detail"),
     path("simulations/", views.simulations, name="simulations"),
     path("simulations/<int:pk>/", views.simulation_detail, name="simulation-detail"),
@@ -37,4 +38,5 @@ urlpatterns = [
     path("api/v1/simulations/<int:pk>/results/", views.api_results, name="api-results"),
     path("api/v1/simulations/<int:pk>/export/", views.api_export, name="api-export"),
     path("api/v1/simulations/<int:pk>/day-plan/", views.api_day_plan, name="api-day-plan"),
+    path("api/v1/simulations/<int:pk>/day-plan/what-if/", views.api_day_plan_what_if, name="api-day-plan-what-if"),
 ]
