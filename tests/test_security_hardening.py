@@ -64,3 +64,17 @@ def test_security_headers_include_permissions_policy_and_coop(client):
     resp = client.get("/healthz/")
     assert resp["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
     assert resp["Cross-Origin-Opener-Policy"] == "same-origin"
+
+
+def test_bootstrap_web_is_idempotent_and_import_template_downloads(client, monkeypatch):
+    from django.core.management import call_command
+
+    monkeypatch.setenv("DECISIONOPS_ADMIN_USER", "boot_admin")
+    monkeypatch.setenv("DECISIONOPS_ADMIN_PASSWORD", "StrongBootstrap!2026")
+    call_command("bootstrap_web", "--seed-sample")
+    call_command("bootstrap_web", "--seed-sample")
+
+    assert client.login(username="boot_admin", password="StrongBootstrap!2026")
+    tpl = client.get("/imports/template/")
+    assert tpl.status_code == 200
+    assert b"external_id,category" in tpl.content
