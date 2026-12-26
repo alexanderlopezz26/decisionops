@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: decisionops-web
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz/
+    envVars:
+      - key: DECISIONOPS_HTTPS_ONLY
+        value: "1"
+      - key: DECISIONOPS_DB_ENGINE
+        value: "sqlite"
+      - key: DECISIONOPS_SQLITE_PATH
+        value: "/tmp/decisionops.sqlite3"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DECISIONOPS_ADMIN_USER
+        value: "demo_admin"
+      - key: DECISIONOPS_ADMIN_PASSWORD
+        generateValue: true
