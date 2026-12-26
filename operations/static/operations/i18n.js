@@ -413,6 +413,8 @@
     "Back to comparison": "Volver a la comparación",
     "Compare capacity": "Comparar capacidad",
     "Download CSV template": "Descargar plantilla CSV",
+    "Load sample backlog": "Cargar backlog de muestra",
+    "Export day plan CSV": "Exportar plan diario CSV",
     "Live What-If capacity slider": "Control deslizante What-If de capacidad",
     "Adjust daily capacity (minutes) without reloading": "Ajusta la capacidad diaria (minutos) sin recargar",
     "Move the slider to evaluate strategies in real time.": "Mueve el control para evaluar estrategias en tiempo real.",

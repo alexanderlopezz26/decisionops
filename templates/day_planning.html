@@ -76,7 +76,10 @@
   <section class="panel">
     <div class="heading">
       <h2>{{ selected.strategy }}</h2>
-      <span class="badge badge-info">{{ selected_capacity }} min</span>
+      <div class="actions">
+        <span class="badge badge-info">{{ selected_capacity }} min</span>
+        <a class="button button-ghost" href="{% url 'export-day-plan' comparison.pk %}?objective={{ selected.key }}" download>Export day plan CSV</a>
+      </div>
     </div>
     {% if selected.key == 'protect-deadlines' %}
       <p class="lead">All selected cases finish by their deadline in this simulation. The plan maximizes their count, then impact, then prefers less effort. Cases run in earliest-deadline order.</p>

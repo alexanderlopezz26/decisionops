@@ -299,6 +299,41 @@ def import_template_csv(request):
     return response
 
 
+@login_required
+@require_POST
+def import_sample_batch(request):
+    from operations.management.commands.bootstrap_web import SAMPLE_CSV
+
+    batch = import_csv(SAMPLE_CSV.encode("utf-8"), "sample-operational-backlog.csv")
+    messages.success(request, f"Loaded sample backlog ({batch.valid_count} valid cases).")
+    return redirect("import-detail", pk=batch.pk)
+
+
+@login_required
+@require_GET
+def export_day_plan(request, pk):
+    comparison = get_object_or_404(SimulationComparison.objects.only("id", "as_of", "daily_capacity", "input_snapshot"), pk=pk)
+    objective = (request.GET.get("objective") or "maximum-impact").strip()
+    cases = snapshot_cases(comparison.input_snapshot)
+    plans = day_plans(cases, comparison.as_of, comparison.daily_capacity)
+    selected = next((p for p in plans if p.key == objective), plans[2])
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="day-plan-{comparison.pk}-{selected.key}.csv"'
+    writer = csv.writer(response)
+    writer.writerow(["external_id", "category", "impact", "effort_minutes", "completed_at_utc", "on_time"])
+    for item in selected.selected:
+        case = item.ranked.case
+        writer.writerow([
+            case.external_id,
+            case.category,
+            case.impact,
+            case.effort,
+            item.completed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "yes" if item.completed_at <= case.due_at else "no",
+        ])
+    return response
+
+
 @api_access
 @require_GET
 def api_day_plan_what_if(request, pk):

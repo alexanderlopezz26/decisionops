@@ -78,3 +78,7 @@ def test_bootstrap_web_is_idempotent_and_import_template_downloads(client, monke
     tpl = client.get("/imports/template/")
     assert tpl.status_code == 200
     assert b"external_id,category" in tpl.content
+
+    loaded = client.post("/imports/load-sample/")
+    assert loaded.status_code == 302
+    assert loaded["Location"].startswith("/imports/")
