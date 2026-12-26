@@ -112,6 +112,8 @@ def _apply_security_headers(response):
         "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     )
     response.setdefault("Referrer-Policy", "same-origin")
+    response.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     return response
 
 

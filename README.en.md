@@ -104,5 +104,6 @@ Session-authenticated with Django CSRF protection on writes (25 items per page):
 
 - **CI (`.github/workflows/ci.yml`)**: runs **Ruff**, `pip check`, Python compilation, PowerShell parsing, Django checks/migrations against **PostgreSQL 18**, full `pytest` suite with **≥80% coverage** (including concurrency tests), deterministic policy benchmark smoke test, and Windows x64 portable smoke tests.
 - **Verified backup**: pair `pg_dump --format=custom` with `manage.py recovery_manifest` to verify table row counts and digests before and after restore.
+- **Web / Docker HTTPS deployment**: behind a TLS reverse proxy (Render, AWS ALB, Nginx, or Cloudflare), set `DECISIONOPS_HTTPS_ONLY=1`, `DECISIONOPS_ALLOWED_HOSTS=<your-domain>`, and `DATABASE_URL=postgresql://...` (supports `${PORT:-8000}`; defaults to `0` for local portable runs).
 
 See [CHANGELOG.md](CHANGELOG.md) and [SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE).
