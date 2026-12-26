@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: decisionops
+      POSTGRES_USER: decisionops
+      POSTGRES_PASSWORD: ${PGPASSWORD:-decisionops-dev}
+    volumes:
+      - decisionops_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U decisionops -d decisionops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DECISIONOPS_DB_ENGINE: postgresql
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: decisionops
+      PGUSER: decisionops
+      PGPASSWORD: ${PGPASSWORD:-decisionops-dev}
+      DECISIONOPS_DB_CONN_MAX_AGE: "60"
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  decisionops_pgdata:

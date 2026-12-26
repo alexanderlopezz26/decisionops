@@ -106,17 +106,20 @@ def explain_day_plan(cases, plan, as_of, capacity, *, max_excluded=8):
 
 
 def capacity_sensitivity(cases, as_of, base_capacity, objective):
-    """Evaluate objective outcomes across -20%..+20% daily capacity perturbations."""
+    """Evaluate objective outcomes across -20%..+20% daily capacity perturbations in one DP pass."""
+    from .day_planning import day_plans_for_capacities
+
     deltas = (-20, -10, 0, 10, 20)
-    seen = set()
-    points = []
+    cap_delta = {}
     for delta in deltas:
         cap = max(0, min(1440, round(base_capacity * (1 + delta / 100))))
-        if cap in seen:
-            continue
-        seen.add(cap)
-        plans = day_plans(cases, as_of, cap)
-        plan = next((p for p in plans if p.key == objective), plans[2])
+        if cap not in cap_delta:
+            cap_delta[cap] = delta
+
+    plans_by_cap = day_plans_for_capacities(cases, as_of, list(cap_delta.keys()), objective)
+    points = []
+    for cap, delta in cap_delta.items():
+        plan = plans_by_cap[cap]
         utilization = round(100 * plan.minutes / cap, 1) if cap else 0.0
         points.append({
             "delta_pct": delta,
@@ -220,19 +223,31 @@ def simulate_plan_risk(plan, as_of, capacity, *, calibration=None, trials=200, s
     within_capacity = 0
     used_categories = set()
 
+    # Precompute lognormal parameters and deadline offsets in minutes outside the trial loop.
+    precomputed = []
+    for item in plan.selected:
+        case = item.ranked.case
+        used_categories.add(case.category)
+        cat_stats = cal["categories"].get(case.category)
+        if cat_stats and cat_stats["samples"] >= MIN_CATEGORY_SAMPLES:
+            ratio, cv = cat_stats["mean_ratio"], cat_stats["cv"]
+        else:
+            ratio, cv = cal["global_mean_ratio"], cal["global_cv"]
+        target_mean = max(1.0, case.effort * ratio)
+        sigma2 = math.log(1.0 + cv * cv)
+        sigma = math.sqrt(sigma2)
+        mu = math.log(target_mean) - 0.5 * sigma2
+        due_offset_min = (case.due_at - as_of).total_seconds() / 60.0
+        precomputed.append((mu, sigma, due_offset_min))
+
+    lognorm = rng.lognormvariate
     for _ in range(trials):
         elapsed = 0.0
         on_time = 0
-        for item in plan.selected:
-            case = item.ranked.case
-            used_categories.add(case.category)
-            cat_stats = cal["categories"].get(case.category)
-            if cat_stats and cat_stats["samples"] >= MIN_CATEGORY_SAMPLES:
-                ratio, cv = cat_stats["mean_ratio"], cat_stats["cv"]
-            else:
-                ratio, cv = cal["global_mean_ratio"], cal["global_cv"]
-            elapsed += _sample_lognormal_minutes(rng, case.effort, ratio, cv)
-            if as_of + timedelta(minutes=elapsed) <= case.due_at:
+        for mu, sigma, due_offset_min in precomputed:
+            sample = lognorm(mu, sigma)
+            elapsed += sample if sample > 1.0 else 1.0
+            if elapsed <= due_offset_min:
                 on_time += 1
         totals.append(elapsed)
         on_time_counts.append(on_time)

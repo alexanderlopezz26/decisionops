@@ -1,6 +1,6 @@
 # Multi-window benchmark
 
-The decision was to keep the exact search and its limit of eight eligible cases and three usable windows in `0.3.0-rc.4`. The bounds suit the measured offline workloads. The worst solver p95 leaves limited headroom against the engineering budget, so the evidence supports keeping the current limit.
+The decision was to keep the exact search and its limit of eight eligible cases and three usable windows in `v0.3.0`. The bounds suit the measured offline workloads. The worst solver p95 leaves limited headroom against the engineering budget, so the evidence supports keeping the current limit.
 
 ## Reproduce
 

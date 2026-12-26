@@ -50,6 +50,11 @@ class AuditEvent(models.Model):
     entity_id = models.PositiveBigIntegerField()
     timestamp = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=["action", "entity_id", "-id"], name="audit_action_entity_idx"),
+        ]
+
 
 class PolicyVersion(models.Model):
     name = models.CharField(max_length=30)

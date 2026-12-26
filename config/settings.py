@@ -65,12 +65,30 @@ if os.environ.get("PGSSLMODE"):
 if os.environ.get("PGSSLROOTCERT"):
     _DB_OPTIONS["sslrootcert"] = os.environ["PGSSLROOTCERT"]
 
-DATABASES = {"default": {
-    "ENGINE": "django.db.backends.postgresql",
-    "NAME": os.environ.get("PGDATABASE", "decisionops"),
-    "USER": os.environ.get("PGUSER", "decisionops"),
-    "PASSWORD": os.environ.get("PGPASSWORD", ""),
-    "HOST": os.environ.get("PGHOST", "127.0.0.1"),
-    "PORT": os.environ.get("PGPORT", "5432"),
-    "OPTIONS": _DB_OPTIONS,
-}}
+_DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+_DB_ENGINE = os.environ.get("DECISIONOPS_DB_ENGINE", "").strip().lower()
+_CONN_MAX_AGE = int(os.environ.get("DECISIONOPS_DB_CONN_MAX_AGE", "60"))
+
+if _DB_ENGINE == "sqlite" or _DATABASE_URL.startswith("sqlite:///"):
+    _sqlite_path = (
+        _DATABASE_URL.removeprefix("sqlite:///")
+        if _DATABASE_URL.startswith("sqlite:///")
+        else os.environ.get("DECISIONOPS_SQLITE_PATH", str(BASE_DIR / "decisionops.sqlite3"))
+    )
+    DATABASES = {"default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": _sqlite_path,
+        "OPTIONS": {"timeout": 20},
+    }}
+else:
+    DATABASES = {"default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ.get("PGDATABASE", "decisionops"),
+        "USER": os.environ.get("PGUSER", "decisionops"),
+        "PASSWORD": os.environ.get("PGPASSWORD", ""),
+        "HOST": os.environ.get("PGHOST", "127.0.0.1"),
+        "PORT": os.environ.get("PGPORT", "5432"),
+        "CONN_MAX_AGE": _CONN_MAX_AGE,
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": _DB_OPTIONS,
+    }}

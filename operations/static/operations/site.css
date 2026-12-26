@@ -661,3 +661,9 @@ html[data-theme="dark"] .header-select-control select {
   color: #f1f5f9;
   border-color: #334155;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
