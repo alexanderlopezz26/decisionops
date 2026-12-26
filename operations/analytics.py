@@ -1,11 +1,9 @@
 """Deterministic explainability, capacity sensitivity, and execution risk analytics."""
-from datetime import timedelta
 import math
 from random import Random
 from statistics import mean, stdev
 
 
-from .day_planning import day_plans
 from .decision import case_sla_status
 from .models import WorkItem
 
