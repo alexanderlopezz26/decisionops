@@ -684,6 +684,50 @@ def system_status(request):
     })
 
 
+_AUTH_RATE_LOCK = __import__("threading").Lock()
+_AUTH_ATTEMPTS: dict[str, list[float]] = {}
+_AUTH_MAX_ATTEMPTS = 8
+_AUTH_WINDOW_SECONDS = 300.0
+
+
+def _auth_rate_key(request, scope: str) -> str:
+    if is_remote_request(request):
+        ip = (request.META.get("HTTP_CF_CONNECTING_IP") or request.META.get("REMOTE_ADDR") or "unknown").strip()
+    else:
+        ip = (request.META.get("REMOTE_ADDR") or "unknown").strip()
+    return f"{scope}:{ip[:64]}"
+
+
+def _auth_is_limited(key: str) -> bool:
+    now = __import__("time").monotonic()
+    with _AUTH_RATE_LOCK:
+        recent = [ts for ts in _AUTH_ATTEMPTS.get(key, []) if now - ts < _AUTH_WINDOW_SECONDS]
+        if recent:
+            _AUTH_ATTEMPTS[key] = recent
+        else:
+            _AUTH_ATTEMPTS.pop(key, None)
+        return len(recent) >= _AUTH_MAX_ATTEMPTS
+
+
+def _auth_record_failure(key: str) -> None:
+    now = __import__("time").monotonic()
+    with _AUTH_RATE_LOCK:
+        if len(_AUTH_ATTEMPTS) >= 1024:
+            stale = [k for k, v in _AUTH_ATTEMPTS.items() if not v or now - v[-1] >= _AUTH_WINDOW_SECONDS]
+            for k in stale:
+                _AUTH_ATTEMPTS.pop(k, None)
+            while len(_AUTH_ATTEMPTS) >= 1024:
+                _AUTH_ATTEMPTS.pop(next(iter(_AUTH_ATTEMPTS)))
+        recent = [ts for ts in _AUTH_ATTEMPTS.get(key, []) if now - ts < _AUTH_WINDOW_SECONDS]
+        recent.append(now)
+        _AUTH_ATTEMPTS[key] = recent
+
+
+def _auth_clear_failures(key: str) -> None:
+    with _AUTH_RATE_LOCK:
+        _AUTH_ATTEMPTS.pop(key, None)
+
+
 @require_http_methods(["GET", "POST"])
 def remote_auth(request):
     """Verify DecisionOps 256-bit remote access credential before exposing operator login over Cloudflare."""
@@ -691,10 +735,20 @@ def remote_auth(request):
     if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
         next_url = "/"
     error = ""
+    status_code = 200
     if request.method == "POST":
+        rate_key = _auth_rate_key(request, "remote_auth")
+        if _auth_is_limited(rate_key):
+            return render(
+                request,
+                "remote_auth.html",
+                {"next": next_url, "error": "Too many failed attempts. Wait 5 minutes and try again."},
+                status=429,
+            )
         candidate = (request.POST.get("credential") or "").strip()
         record = get_active_remote_credential_record()
         if verify_remote_credential(candidate, record):
+            _auth_clear_failures(rate_key)
             response = HttpResponseRedirect(next_url)
             response.set_cookie(
                 REMOTE_COOKIE_NAME,
@@ -705,8 +759,10 @@ def remote_auth(request):
                 samesite="Strict",
             )
             return response
+        _auth_record_failure(rate_key)
         error = "Invalid remote access credential."
-    return render(request, "remote_auth.html", {"next": next_url, "error": error})
+        status_code = 401
+    return render(request, "remote_auth.html", {"next": next_url, "error": error}, status=status_code)
 
 
 @require_POST
@@ -907,6 +963,9 @@ def api_ui_preferences(request):
     theme = payload.get("theme")
     if lang is not None and str(lang).strip().lower() not in VALID_LANGUAGES:
         return JsonResponse({"error": "Unsupported language.", "code": "invalid_language"}, status=400)
+
+    if not username and is_remote_request(request):
+        return JsonResponse({"error": "Authentication required.", "code": "auth_required"}, status=401)
 
     saved = save_ui_preferences(language=lang, theme=theme, username=username)
     response = JsonResponse({

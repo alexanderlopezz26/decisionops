@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: decisionops
       POSTGRES_USER: decisionops
-      POSTGRES_PASSWORD: ${PGPASSWORD:-decisionops-dev}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in environment}
     volumes:
       - decisionops_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,12 +19,13 @@ services:
       db:
         condition: service_healthy
     environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY (50+ random chars)}
       DECISIONOPS_DB_ENGINE: postgresql
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: decisionops
       PGUSER: decisionops
-      PGPASSWORD: ${PGPASSWORD:-decisionops-dev}
+      PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD in environment}
       DECISIONOPS_DB_CONN_MAX_AGE: "60"
     ports:
       - "127.0.0.1:8000:8000"

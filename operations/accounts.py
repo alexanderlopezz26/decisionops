@@ -4,7 +4,7 @@ from __future__ import annotations
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 
 from .models import AuditEvent
@@ -98,19 +98,22 @@ def create_workspace_user(
     validate_password(password, user=candidate)
 
     is_admin = role == "admin"
-    with transaction.atomic():
-        user = User.objects.create_user(
-            username=clean_user,
-            email=clean_email,
-            password=password,
-            first_name=first_name,
-            last_name=last_name,
-            is_staff=is_admin,
-            is_superuser=is_admin,
-            is_active=True,
-        )
-        AuditEvent.objects.create(actor=actor, action="create_user", entity_id=user.pk)
-        return user
+    try:
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=clean_user,
+                email=clean_email,
+                password=password,
+                first_name=first_name,
+                last_name=last_name,
+                is_staff=is_admin,
+                is_superuser=is_admin,
+                is_active=True,
+            )
+            AuditEvent.objects.create(actor=actor, action="create_user", entity_id=user.pk)
+            return user
+    except IntegrityError as exc:
+        raise ValidationError("A user with this username already exists.") from exc
 
 
 def toggle_user_active(actor, target_user):
@@ -119,8 +122,14 @@ def toggle_user_active(actor, target_user):
         raise ValueError("You cannot deactivate your own active session.")
     with transaction.atomic():
         User = get_user_model()
+        active_admin_ids = list(
+            User.objects.select_for_update()
+            .filter(is_active=True)
+            .filter(Q(is_staff=True) | Q(is_superuser=True))
+            .values_list("pk", flat=True)
+        )
         locked = User.objects.select_for_update().get(pk=target_user.pk)
-        if locked.is_active and (locked.is_staff or locked.is_superuser) and _active_admin_count() <= 1:
+        if locked.is_active and (locked.is_staff or locked.is_superuser) and len(active_admin_ids) <= 1:
             raise ValueError("Cannot deactivate the last active administrator.")
         locked.is_active = not locked.is_active
         locked.save(update_fields=["is_active"])
@@ -136,9 +145,15 @@ def change_user_role(actor, target_user, new_role: str):
         raise ValueError("You cannot remove your own administrator role.")
     with transaction.atomic():
         User = get_user_model()
+        active_admin_ids = list(
+            User.objects.select_for_update()
+            .filter(is_active=True)
+            .filter(Q(is_staff=True) | Q(is_superuser=True))
+            .values_list("pk", flat=True)
+        )
         locked = User.objects.select_for_update().get(pk=target_user.pk)
         demoting_admin = (locked.is_staff or locked.is_superuser) and new_role == "operator"
-        if demoting_admin and locked.is_active and _active_admin_count() <= 1:
+        if demoting_admin and locked.is_active and len(active_admin_ids) <= 1:
             raise ValueError("Cannot demote the last active administrator.")
         is_admin = new_role == "admin"
         locked.is_staff = is_admin
