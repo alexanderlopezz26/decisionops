@@ -854,15 +854,100 @@ def remote_auth_logout(request):
     return response
 
 
+_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
+_LOGIN_MAX_ATTEMPTS = 10
+_LOGIN_WINDOW_SECONDS = 300.0
+
+
+def _login_client_key(request) -> str:
+    ip = (
+        request.META.get("HTTP_CF_CONNECTING_IP")
+        if is_remote_request(request)
+        else None
+    ) or request.META.get("REMOTE_ADDR") or "unknown"
+    return str(ip).strip()[:64]
+
+
+def _login_is_limited(key: str) -> bool:
+    import time
+
+    now_ts = time.monotonic()
+    recent = [ts for ts in _LOGIN_ATTEMPTS.get(key, []) if now_ts - ts < _LOGIN_WINDOW_SECONDS]
+    if recent:
+        _LOGIN_ATTEMPTS[key] = recent
+    else:
+        _LOGIN_ATTEMPTS.pop(key, None)
+    return len(recent) >= _LOGIN_MAX_ATTEMPTS
+
+
+def _record_login_failure(key: str) -> None:
+    import time
+
+    now_ts = time.monotonic()
+    if len(_LOGIN_ATTEMPTS) >= 1024:
+        stale = [k for k, v in _LOGIN_ATTEMPTS.items() if not v or now_ts - v[-1] >= _LOGIN_WINDOW_SECONDS]
+        for k in stale:
+            _LOGIN_ATTEMPTS.pop(k, None)
+        while len(_LOGIN_ATTEMPTS) >= 1024:
+            _LOGIN_ATTEMPTS.pop(next(iter(_LOGIN_ATTEMPTS)))
+    recent = [ts for ts in _LOGIN_ATTEMPTS.get(key, []) if now_ts - ts < _LOGIN_WINDOW_SECONDS]
+    recent.append(now_ts)
+    _LOGIN_ATTEMPTS[key] = recent
+
+
+@require_POST
+def demo_login(request):
+    from django.conf import settings
+
+    if not getattr(settings, "DECISIONOPS_DEMO_MODE", False):
+        return HttpResponse("Demo access is disabled.", status=403)
+    user_model = get_user_model()
+    user, created = user_model.objects.get_or_create(
+        username="demo_operator",
+        defaults={"is_active": True, "is_staff": False, "is_superuser": False},
+    )
+    if created:
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+    auth_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    return redirect("backlog")
+
+
 class WorkspaceLoginView(LoginView):
     """Standard operator login that redirects to first-run admin setup when no users exist yet."""
 
     def dispatch(self, request, *args, **kwargs):
+        from django.conf import settings
+
         if not request.user.is_authenticated and not has_any_users():
-            return redirect("initial-setup")
+            if getattr(settings, "DECISIONOPS_DEMO_MODE", False):
+                user_model = get_user_model()
+                u, created = user_model.objects.get_or_create(
+                    username="demo_operator",
+                    defaults={"is_active": True, "is_staff": False, "is_superuser": False},
+                )
+                if created:
+                    u.set_unusable_password()
+                    u.save(update_fields=["password"])
+            else:
+                return redirect("initial-setup")
+        if request.method == "POST" and _login_is_limited(_login_client_key(request)):
+            return HttpResponse("Too many failed login attempts. Wait 5 minutes and try again.", status=429)
         return super().dispatch(request, *args, **kwargs)
 
+    def get_context_data(self, **kwargs):
+        from django.conf import settings
+
+        ctx = super().get_context_data(**kwargs)
+        ctx["demo_mode"] = bool(getattr(settings, "DECISIONOPS_DEMO_MODE", False))
+        return ctx
+
+    def form_invalid(self, form):
+        _record_login_failure(_login_client_key(self.request))
+        return super().form_invalid(form)
+
     def form_valid(self, form):
+        _LOGIN_ATTEMPTS.pop(_login_client_key(self.request), None)
         response = super().form_valid(form)
         from .ui_prefs import get_ui_preferences, save_ui_preferences
 

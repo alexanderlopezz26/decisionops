@@ -10,6 +10,23 @@
     <input type="hidden" name="next" value="{{ next }}">
     <button>Sign in</button>
   </form>
+  {% if demo_mode %}
+    <div class="demo-access-box">
+      <form method="post" action="{% url 'demo-login' %}">
+        {% csrf_token %}
+        <button type="submit" class="button button-ghost">Enter as Demo Operator (1 click)</button>
+      </form>
+      <p class="auth-help">Public demo sandbox — do not upload confidential operational data.</p>
+    </div>
+  {% endif %}
+  <details class="quick-guide">
+    <summary>Quick start guide (3 steps)</summary>
+    <ol>
+      <li>Sign in (or open Demo mode) and load a sample backlog in 1 click under Imports.</li>
+      <li>Open Simulations to compare FIFO, Weighted and SLA-Aware policies on your backlog snapshot.</li>
+      <li>Launch First-day capacity to test live What-If capacity sliders, Monte Carlo risk and CSV export.</li>
+    </ol>
+  </details>
   <p class="auth-help">
     Accounts are managed by workspace Administrators under <strong>Users</strong>. On a local desktop installation, you can also provision or recover an Administrator account from the DecisionOps system tray menu (<strong>User Accounts &amp; Admin</strong>).
   </p>

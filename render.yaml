@@ -7,6 +7,8 @@ services:
     envVars:
       - key: DECISIONOPS_HTTPS_ONLY
         value: "1"
+      - key: DECISIONOPS_DEMO_MODE
+        value: "1"
       - key: DECISIONOPS_DB_ENGINE
         value: "sqlite"
       - key: DECISIONOPS_SQLITE_PATH

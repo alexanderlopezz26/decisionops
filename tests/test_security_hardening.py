@@ -82,3 +82,22 @@ def test_bootstrap_web_is_idempotent_and_import_template_downloads(client, monke
     loaded = client.post("/imports/load-sample/")
     assert loaded.status_code == 302
     assert loaded["Location"].startswith("/imports/")
+
+
+def test_login_rate_limit_and_demo_mode_access(client, settings):
+    views._LOGIN_ATTEMPTS.clear()
+    accounts.create_workspace_user(None, username="rl_dec_op", password="StrongPassword!2026", role="operator")
+    for _ in range(views._LOGIN_MAX_ATTEMPTS):
+        resp = client.post("/login/", {"username": "rl_dec_op", "password": "wrong-password"})
+        assert resp.status_code == 200
+    blocked = client.post("/login/", {"username": "rl_dec_op", "password": "wrong-password"})
+    assert blocked.status_code == 429
+    views._LOGIN_ATTEMPTS.clear()
+
+    settings.DECISIONOPS_DEMO_MODE = False
+    assert client.post("/demo-login/").status_code == 403
+
+    settings.DECISIONOPS_DEMO_MODE = True
+    ok = client.post("/demo-login/")
+    assert ok.status_code == 302
+    assert ok["Location"] == "/"
