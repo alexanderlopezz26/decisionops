@@ -2,6 +2,16 @@
 
 All notable changes to **DecisionOps** are documented in this file. Prebuilt Windows x64 portable archives are published under [GitHub Releases](https://github.com/alexanderlopezz26/decisionops/releases).
 
+## v0.5.0 — 2026-12-26
+
+### Performance
+- Single-pass DP table evaluation (`day_plans_for_capacities`) for `capacity_sensitivity()` (-20%..+20%), reducing 12–14 redundant DP runs per request to a single DP build with identical optimal plans.
+- Precomputed LogNormal parameters `(mu, sigma)` and float deadline offsets in `simulate_plan_risk()`, removing `timedelta` allocations from the 200-trial Monte Carlo inner loop.
+- Moved CPU policy ranking/allocation outside `transaction.atomic()` in `compare_backlog()`, added `CONN_MAX_AGE=60` + `CONN_HEALTH_CHECKS=True`, and indexed `AuditEvent(action, entity_id, -id)`.
+
+### Added / Improved
+- Added multi-environment support: zero-config SQLite mode (`DECISIONOPS_DB_ENGINE=sqlite` / `DATABASE_URL`), `Dockerfile`, `docker-compose.yml`, and cross-document CSS View Transitions.
+
 ## v0.4.1 — 2026-12-23
 
 ### Added

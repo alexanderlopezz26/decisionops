@@ -19,16 +19,20 @@ def compare_backlog(*, as_of, days, capacity, actor):
         "impact": case.impact, "estimated_effort_minutes": case.effort,
     } for case in cases}
 
+    computed = []
+    for policy in POLICIES:
+        started = perf_counter()
+        result = allocate(rank(cases, policy, as_of), as_of, daily_capacity=capacity, days=days)
+        elapsed_ms = round((perf_counter() - started) * 1000, 3)
+        computed.append((policy, result, elapsed_ms))
+
     with transaction.atomic():
         comparison = SimulationComparison.objects.create(as_of=as_of, days=days, daily_capacity=capacity, input_snapshot=snapshot)
-        for policy in POLICIES:
+        for policy, result, elapsed_ms in computed:
             weights = dict(policy.weights)
             version, _ = PolicyVersion.objects.get_or_create(name=policy.name, version=policy.version, defaults={"weights": weights})
             if version.weights != weights:
                 raise RuntimeError("Policy weights changed without increasing the version.")
-            started = perf_counter()
-            result = allocate(rank(cases, policy, as_of), as_of, daily_capacity=capacity, days=days)
-            elapsed_ms = round((perf_counter() - started) * 1000, 3)
             run = SimulationRun.objects.create(comparison=comparison, policy=version, daily_minutes=list(result.daily_minutes),
                                                metrics=result.metrics, elapsed_ms=elapsed_ms)
             SimulationItem.objects.bulk_create([
