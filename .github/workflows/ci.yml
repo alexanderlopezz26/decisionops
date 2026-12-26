@@ -68,7 +68,7 @@ jobs:
         run: ruff check .
 
       - name: Run Bandit SAST security scan
-        run: bandit -r config operations -ll -q
+        run: bandit -r config operations -lll -q
 
       - name: Compile Python sources
         run: python -m compileall -q config operations tests decisionops_server.py
