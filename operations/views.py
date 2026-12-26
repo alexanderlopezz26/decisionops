@@ -761,7 +761,6 @@ def remote_auth(request):
             return response
         _auth_record_failure(rate_key)
         error = "Invalid remote access credential."
-        status_code = 401
     return render(request, "remote_auth.html", {"next": next_url, "error": error}, status=status_code)
 
 

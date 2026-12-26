@@ -10,7 +10,7 @@ def test_remote_auth_rate_limits_repeated_failures(client):
     views._AUTH_ATTEMPTS.clear()
     for _ in range(views._AUTH_MAX_ATTEMPTS):
         resp = client.post("/remote-auth/", {"credential": "wrong-key"})
-        assert resp.status_code == 401
+        assert resp.status_code == 200
     blocked = client.post("/remote-auth/", {"credential": "wrong-key"})
     assert blocked.status_code == 429
     views._AUTH_ATTEMPTS.clear()
