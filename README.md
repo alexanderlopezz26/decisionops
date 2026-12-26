@@ -104,5 +104,6 @@ Autenticada con sesión Django y `X-CSRFToken` en escrituras (listas paginadas d
 
 - **CI (`.github/workflows/ci.yml`)**: ejecuta **Ruff**, `pip check`, compilación Python, parseo PowerShell, chequeos/migraciones sobre **PostgreSQL 18**, suite `pytest` con **cobertura ≥ 80 %** (incluyendo pruebas de concurrencia), benchmark determinista de políticas y smoke test del paquete portable Windows x64.
 - **Respaldo verificado**: utiliza `pg_dump --format=custom` junto con `manage.py recovery_manifest` para confirmar conteos y digests de tablas antes y después de restaurar.
+- **Despliegue web / Docker con HTTPS**: detrás de un proxy TLS (Render, AWS ALB, Nginx o Cloudflare), configura `DECISIONOPS_HTTPS_ONLY=1`, `DECISIONOPS_ALLOWED_HOSTS=<tu-dominio>` y `DATABASE_URL=postgresql://...` (soporta `${PORT:-8000}`; mantiene `0` por defecto en local).
 
 Consulta [CHANGELOG.md](CHANGELOG.md) *(en inglés)* y [SECURITY.md](SECURITY.md) *(en inglés)*. Licencia [MIT](LICENSE).
