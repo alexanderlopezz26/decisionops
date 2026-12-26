@@ -14,6 +14,7 @@ urlpatterns = [
     path("remote-auth/", views.remote_auth, name="remote-auth"),
     path("remote-auth/logout/", views.remote_auth_logout, name="remote-auth-logout"),
     path("login/", views.WorkspaceLoginView.as_view(), name="login"),
+    path("demo-login/", views.demo_login, name="demo-login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", views.backlog, name="backlog"),
     path("imports/", views.imports, name="imports"),

@@ -11,6 +11,7 @@ All notable changes to **DecisionOps** are documented in this file. Prebuilt Win
 - Added `DATABASE_URL` PostgreSQL parsing (default `sslmode=require` for remote hosts), `DECISIONOPS_ALLOWED_HOSTS` / `RENDER_EXTERNAL_HOSTNAME`, WhiteNoise `CompressedStaticFilesStorage`, and `${PORT:-8000}` support in `Dockerfile`.
 - Added idempotent `manage.py bootstrap_web` (prevents open `/setup/` hijacking on fresh cloud deployments), live What-If capacity API (`/api/v1/simulations/{id}/day-plan/what-if/`) + interactive slider (`planner.js`) with skeleton shimmer, downloadable CSV template (`/imports/template/`), Bandit SAST in CI, and optional `.github/workflows/deploy-web.yml`.
 - Added 1-click realistic operational backlog loader (`/imports/load-sample/`) and optimal day-plan CSV export (`/simulations/{id}/day-plan/export/`) with full ES/EN translations.
+- Added bounded brute-force rate limiting (`429`) on `/login/`, opt-in 1-click Demo Operator sign-in (`DECISIONOPS_DEMO_MODE=1`, `/demo-login/` with non-staff `demo_operator` and unusable password), public sandbox privacy notice, and 3-step quick-start guide on `login.html`.
 - Hardened `Dockerfile` (non-root `appuser`, Waitress WSGI server, `.dockerignore`) and required explicit secrets in `docker-compose.yml`.
 
 ## v0.5.0 — 2026-12-26
