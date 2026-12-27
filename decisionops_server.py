@@ -222,21 +222,26 @@ def _run_server(args) -> int:
     django.setup()
 
     migrations_applied = False
-    has_db_config = bool(os.environ.get("PGPASSWORD"))
-    try:
-        from django.db import connections
-        wait_for_database_ready(
-            layout["root"],
-            lambda: connections["default"].ensure_connection(),
-            host=os.environ.get("PGHOST", "127.0.0.1"),
-            port=os.environ.get("PGPORT", "5433"),
-            max_attempts=9 if has_db_config else 1,
-            base_delay=0.5,
-        )
-        call_command("migrate", "--noinput", verbosity=0)
-        migrations_applied = True
-    except Exception as exc:
-        logging.getLogger("decisionops.server").warning("Migration check deferred: %s", type(exc).__name__)
+    has_db_config = bool(
+        os.environ.get("PGPASSWORD")
+        or os.environ.get("DATABASE_URL")
+        or os.environ.get("DECISIONOPS_DB_ENGINE") == "sqlite"
+    )
+    if has_db_config:
+        try:
+            from django.db import connections
+            wait_for_database_ready(
+                layout["root"],
+                lambda: connections["default"].ensure_connection(),
+                host=os.environ.get("PGHOST", "127.0.0.1"),
+                port=os.environ.get("PGPORT", "5433"),
+                max_attempts=9,
+                base_delay=0.5,
+            )
+            call_command("migrate", "--noinput", verbosity=0)
+            migrations_applied = True
+        except Exception as exc:
+            logging.getLogger("decisionops.server").warning("Migration check deferred: %s", type(exc).__name__)
 
     from waitress.server import create_server
 

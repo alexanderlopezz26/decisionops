@@ -340,13 +340,13 @@ namespace DecisionOps.Launcher
                 string healthUrl = string.Format("http://127.0.0.1:{0}/healthz/", port);
                 bool responded = false;
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 35000)
+                while (sw.ElapsedMilliseconds < 60000)
                 {
                     if (proc.HasExited) { return 3; }
                     try
                     {
                         var req = (HttpWebRequest)WebRequest.Create(healthUrl);
-                        req.Timeout = 8000;
+                        req.Timeout = 12000;
                         using (var resp = (HttpWebResponse)req.GetResponse())
                         {
                             if ((int)resp.StatusCode == 200)
