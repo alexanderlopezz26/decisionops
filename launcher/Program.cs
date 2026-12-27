@@ -897,8 +897,18 @@ namespace DecisionOps.Launcher
                             serverUp = true;
                             dbOk = false;
                             transient503Count++;
-                            // Retry transient 503 responses briefly in case PostgreSQL is still finishing startup.
-                            if (transient503Count >= 8 || sw.ElapsedMilliseconds >= 18000)
+                            string body = "";
+                            try
+                            {
+                                using (var reader = new StreamReader(resp.GetResponseStream()))
+                                {
+                                    body = reader.ReadToEnd();
+                                }
+                            }
+                            catch { }
+                            bool startingUp = body.IndexOf("\"starting_up\"", StringComparison.OrdinalIgnoreCase) >= 0;
+                            // Allow up to 45s on cold Windows boot while local PG 18.7 starts and recovers WAL.
+                            if ((!startingUp && transient503Count >= 16 && sw.ElapsedMilliseconds >= 15000) || sw.ElapsedMilliseconds >= 45000)
                             {
                                 break;
                             }

@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% block title %}Uncertainty Calibration — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>Uncertainty calibration &amp; backtesting</h1>
+  {% if dataset_cached and not dataset_audit %}
+    <a class="button button-ghost" href="?include_dataset=1">Load separate UCI dataset audit</a>
+  {% endif %}
+</div>
+<p class="lead">Chronological walk-forward evaluation comparing calibrated probability distributions against simple baseline estimators. Live operational results remain strictly separated from research datasets.</p>
+{% include 'dc_nav.html' %}
+
+<div class="notice notice-warn" role="status"><p>{{ real_report.disclaimer }}</p></div>
+
+<section class="panel">
+  <div class="heading">
+    <h2>Real operational execution calibration</h2>
+    <span class="badge badge-ok">Source: real_operations</span>
+  </div>
+  {% if not real_report.sufficient_data %}
+    <p class="lead">At least 6 completed work items with logged actual minutes are required to run chronological walk-forward backtesting (currently {{ real_report.total_observations }}).</p>
+  {% else %}
+    <ul class="meta-bar" aria-label="Real operations backtest summary">
+      <li><span class="meta-label">Observations</span> {{ real_report.total_observations }}</li>
+      <li><span class="meta-label">Evaluated out-of-sample</span> {{ real_report.evaluated_observations }}</li>
+      <li><span class="meta-label">Best P90 model</span> <strong>{{ real_report.recommended_model }}</strong></li>
+    </ul>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Real operations calibration models">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">MAE (min)</th>
+            <th scope="col">Pinball P90</th>
+            <th scope="col">P90 coverage (95% CI)</th>
+            <th scope="col">P95 coverage</th>
+            <th scope="col">SLA Brier</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in real_report.models %}
+            <tr>
+              <th scope="row">{{ row.model }}</th>
+              <td>{{ row.mae_minutes }}</td>
+              <td><strong>{{ row.pinball_p90 }}</strong></td>
+              <td>{{ row.coverage_p90_pct }}% [{{ row.coverage_p90_ci95.0 }}–{{ row.coverage_p90_ci95.1 }}%]</td>
+              <td>{{ row.coverage_p95_pct }}%</td>
+              <td>{{ row.brier_score_sla|default_if_none:'—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if real_report.groups %}
+      <h3>Calibration by case group</h3>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Real operations cohort calibration">
+        <table>
+          <thead><tr><th scope="col">Group</th><th scope="col">Samples</th><th scope="col">Mean ratio</th><th scope="col">MAE (min)</th><th scope="col">P90 coverage</th></tr></thead>
+          <tbody>
+            {% for g in real_report.groups %}
+              <tr>
+                <th scope="row">{{ g.group }}{% if g.low_sample_warning %} <span class="badge badge-warn">Low sample</span>{% endif %}</th>
+                <td>{{ g.samples }}</td>
+                <td>{{ g.mean_ratio }}x</td>
+                <td>{{ g.mae_minutes }}</td>
+                <td>{{ g.coverage_p90_pct }}%</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  {% endif %}
+</section>
+
+{% if dataset_audit and dataset_audit.available %}
+  <section class="panel">
+    <div class="heading">
+      <h2>UCI ServiceNow historical benchmark audit</h2>
+      <span class="badge badge-info">Source: dataset_benchmark (separate)</span>
+    </div>
+    <p class="lead">Evaluated {{ dataset_audit.evaluated_incidents }} chronological incidents. Native SLA present: {{ dataset_audit.native_sla_present }}; missing/imputed via documented ITIL priority defaults: {{ dataset_audit.missing_or_invalid_sla }} ({{ dataset_audit.missing_sla_pct }}%).</p>
+    <p class="cell-sub">{{ dataset_audit.effort_hypothesis }}</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="UCI dataset calibration models">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Model</th>
+            <th scope="col">MAE (min)</th>
+            <th scope="col">Pinball P90</th>
+            <th scope="col">P90 coverage (95% CI)</th>
+            <th scope="col">P95 coverage</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in dataset_audit.backtest.models %}
+            <tr>
+              <th scope="row">{{ row.model }}</th>
+              <td>{{ row.mae_minutes }}</td>
+              <td><strong>{{ row.pinball_p90 }}</strong></td>
+              <td>{{ row.coverage_p90_pct }}% [{{ row.coverage_p90_ci95.0 }}–{{ row.coverage_p90_ci95.1 }}%]</td>
+              <td>{{ row.coverage_p95_pct }}%</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

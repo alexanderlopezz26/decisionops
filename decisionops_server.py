@@ -25,6 +25,7 @@ from operations.cluster import (  # noqa: E402
     get_active_profile,
     list_profiles,
     load_or_create_local_secret_key,
+    local_pg187_status,
     save_profile,
     set_active_profile,
     test_connection,
@@ -82,15 +83,30 @@ def _apply_runtime_environment(data_dir: Path, *, remote_host: str = "") -> dict
 class _ControlMiddleware:
     """Intercepts authenticated loopback-only launcher control requests (shutdown + live remote toggle)."""
 
-    def __init__(self, app, token: str, trigger_shutdown):
+    def __init__(self, app, token: str, trigger_shutdown, on_deferred_migrate=None):
         self.app = app
         self.token = token
         self.trigger_shutdown = trigger_shutdown
+        self._on_deferred_migrate = on_deferred_migrate
+        self._migrate_lock = threading.Lock()
+        self._migrated = on_deferred_migrate is None
 
     def _authorized_loopback(self, environ) -> bool:
         remote_addr = (environ.get("REMOTE_ADDR") or "").strip()
         provided = (environ.get("HTTP_X_DECISIONOPS_CONTROL_TOKEN") or "").strip()
         return remote_addr in {"127.0.0.1", "::1"} and bool(self.token) and hmac.compare_digest(provided, self.token)
+
+    def _try_deferred_migrate(self) -> None:
+        if self._migrated or self._on_deferred_migrate is None:
+            return
+        with self._migrate_lock:
+            if self._migrated:
+                return
+            try:
+                if self._on_deferred_migrate():
+                    self._migrated = True
+            except Exception:
+                pass
 
     def __call__(self, environ, start_response):
         path = environ.get("PATH_INFO")
@@ -125,6 +141,9 @@ class _ControlMiddleware:
                 body = json.dumps({"error": str(exc)}).encode("utf-8")
                 start_response("400 Bad Request", [("Content-Type", "application/json")])
                 return [body]
+
+        if not self._migrated:
+            self._try_deferred_migrate()
 
         return self.app(environ, start_response)
 
@@ -161,11 +180,12 @@ def wait_for_database_ready(
     *,
     host: str = "127.0.0.1",
     port: str | int = "5433",
-    max_attempts: int = 6,
+    max_attempts: int = 8,
     base_delay: float = 0.5,
+    max_delay: float = 4.0,
     sleep_fn=time.sleep,
 ) -> bool:
-    """Retry transient PostgreSQL startup errors with exponential backoff and jitter."""
+    """Retry transient PostgreSQL startup errors with capped exponential backoff and jitter."""
     attempts = max(1, int(max_attempts))
     for attempt in range(attempts):
         try:
@@ -174,12 +194,12 @@ def wait_for_database_ready(
         except Exception as exc:
             if attempt + 1 >= attempts or not _is_transient_db_error(exc):
                 raise
-            if attempt in (0, 2):
+            if attempt in (0, 2, 5):
                 try:
                     ensure_local_pg187_running(host, port, data_dir)
                 except Exception:
                     pass
-            delay = base_delay * (2 ** attempt) + random.uniform(0.0, 0.25)
+            delay = min(max_delay, base_delay * (2 ** attempt)) + random.uniform(0.0, 0.25)
             sleep_fn(delay)
     return False
 
@@ -201,6 +221,7 @@ def _run_server(args) -> int:
 
     django.setup()
 
+    migrations_applied = False
     try:
         from django.db import connections
         has_db_config = bool(os.environ.get("PGPASSWORD"))
@@ -209,10 +230,11 @@ def _run_server(args) -> int:
             lambda: connections["default"].ensure_connection(),
             host=os.environ.get("PGHOST", "127.0.0.1"),
             port=os.environ.get("PGPORT", "5433"),
-            max_attempts=5 if has_db_config else 1,
-            base_delay=0.4,
+            max_attempts=9 if has_db_config else 1,
+            base_delay=0.5,
         )
         call_command("migrate", "--noinput", verbosity=0)
+        migrations_applied = True
     except Exception as exc:
         logging.getLogger("decisionops.server").warning("Migration check deferred: %s", type(exc).__name__)
 
@@ -229,7 +251,19 @@ def _run_server(args) -> int:
             srv.close()
         os._exit(0)
 
-    wsgi_app = _ControlMiddleware(django_app, control_token, trigger_shutdown)
+    def deferred_migrate() -> bool:
+        from django.db import connections
+
+        connections["default"].ensure_connection()
+        call_command("migrate", "--noinput", verbosity=0)
+        return True
+
+    wsgi_app = _ControlMiddleware(
+        django_app,
+        control_token,
+        trigger_shutdown,
+        on_deferred_migrate=None if migrations_applied else deferred_migrate,
+    )
     server = create_server(
         wsgi_app,
         host="127.0.0.1",
@@ -336,10 +370,12 @@ def _run_diagnostics(data_dir: Path) -> dict:
     profiles: list[dict] = []
     profile_error = ""
     active_test = None
+    local_cluster = None
     try:
         active_id, profiles = list_profiles(profiles_path)
         active = get_active_profile(profiles_path)
         if active:
+            local_cluster = local_pg187_status(active["host"], active["port"], layout["root"])
             active_test = test_connection(active)
     except OSError as exc:
         profile_error = str(exc)
@@ -353,6 +389,7 @@ def _run_diagnostics(data_dir: Path) -> dict:
         "data_dir": str(layout["root"]),
         "data_dir_writable": is_writable_directory(layout["root"]),
         "postgres": pg_info,
+        "local_pg187": local_cluster,
         "active_profile_id": active_id,
         "profiles": profiles,
         "profile_error": profile_error,

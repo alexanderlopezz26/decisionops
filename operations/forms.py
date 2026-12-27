@@ -68,6 +68,10 @@ class WorkItemForm(forms.Form):
     action = forms.ChoiceField(choices=[(action, action) for action in ("claim", "release", "complete", "defer")])
     actual_minutes = forms.IntegerField(min_value=1, max_value=100_000, required=False)
     reason = forms.CharField(max_length=240, required=False)
+    breach_reason = forms.ChoiceField(
+        choices=[("", "—"), *[(k, v) for k, v in __import__("operations.models", fromlist=["WorkItem"]).WorkItem.BreachReason.choices if k]],
+        required=False,
+    )
 
     def clean(self):
         data = super().clean()

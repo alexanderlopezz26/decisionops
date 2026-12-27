@@ -1,7 +1,7 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
-from operations import views
+from operations import planning_views, views
 
 urlpatterns = [
     path("healthz/", views.healthz, name="healthz"),
@@ -17,6 +17,11 @@ urlpatterns = [
     path("demo-login/", views.demo_login, name="demo-login"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", views.backlog, name="backlog"),
+    path("decision-center/", planning_views.decision_center, name="decision-center"),
+    path("decision-center/resources/", planning_views.resources_workspace, name="dc-resources"),
+    path("decision-center/scenario-lab/", planning_views.scenario_lab_view, name="dc-scenario-lab"),
+    path("decision-center/calibration/", planning_views.calibration_view, name="dc-calibration"),
+    path("decision-center/connectors/", planning_views.connectors_view, name="dc-connectors"),
     path("imports/", views.imports, name="imports"),
     path("imports/template/", views.import_template_csv, name="import-template"),
     path("imports/load-sample/", views.import_sample_batch, name="import-load-sample"),
@@ -24,14 +29,18 @@ urlpatterns = [
     path("simulations/", views.simulations, name="simulations"),
     path("simulations/<int:pk>/", views.simulation_detail, name="simulation-detail"),
     path("simulations/<int:pk>/day-plan/", views.day_planning, name="day-planning"),
+    path("simulations/<int:pk>/day-plan/apply-what-if/", views.apply_what_if_capacity, name="apply-what-if"),
     path("simulations/<int:pk>/day-plan/export/", views.export_day_plan, name="export-day-plan"),
     path("simulations/<int:pk>/day-plan/publish/", views.publish_day_plan, name="publish-day-plan"),
     path("simulations/<int:pk>/export/", views.export, name="export"),
     path("simulations/<int:pk>/publish/", views.publish_queue, name="publish-queue"),
     path("work-queues/", views.work_queues, name="work-queues"),
     path("work-queues/<int:pk>/", views.work_queue, name="work-queue"),
+    path("work-queues/<int:pk>/approve/", views.approve_queue_view, name="approve-queue"),
     path("work-queues/<int:pk>/replan/", views.replan_queue, name="replan-queue"),
     path("work-items/<int:pk>/actions/", views.work_item_action, name="work-item-action"),
+    path("work-items/<int:pk>/reassign/", views.work_item_reassign, name="work-item-reassign"),
+    path("work-items/<int:pk>/log/", views.work_item_log, name="work-item-log"),
     path("api/v1/cases/", views.api_cases, name="api-cases"),
     path("api/v1/cases/<int:pk>/", views.api_case, name="api-case"),
     path("api/v1/imports/", views.api_imports, name="api-imports"),
@@ -42,4 +51,9 @@ urlpatterns = [
     path("api/v1/simulations/<int:pk>/export/", views.api_export, name="api-export"),
     path("api/v1/simulations/<int:pk>/day-plan/", views.api_day_plan, name="api-day-plan"),
     path("api/v1/simulations/<int:pk>/day-plan/what-if/", views.api_day_plan_what_if, name="api-day-plan-what-if"),
+    path("api/v1/resources/", planning_views.api_resources, name="api-resources"),
+    path("api/v1/resource-plan/", planning_views.api_resource_plan, name="api-resource-plan"),
+    path("api/v1/scenario-lab/", planning_views.api_scenario_lab, name="api-scenario-lab"),
+    path("api/v1/calibration/", planning_views.api_calibration, name="api-calibration"),
+    path("api/v1/connectors/<int:pk>/webhook/", planning_views.api_connector_webhook, name="api-connector-webhook"),
 ]

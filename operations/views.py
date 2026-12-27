@@ -59,11 +59,22 @@ from .middleware import (
     is_remote_request,
     issue_remote_session_cookie_value,
 )
-from .models import AuditEvent, Case, ImportBatch, SimulationComparison, WorkItem, WorkQueue
+from .models import AuditEvent, Case, ImportBatch, Resource, SimulationComparison, WorkItem, WorkItemLog, WorkQueue
+from .planning_forms import WorkItemLogForm, WorkItemReassignForm
 from .remote_access import verify_remote_credential
 from .replanning import preview_replan, queue_window
 from .simulation import compare_backlog
-from .work_queue import ACTIVE, QueueConflict, publish_day, publish_optimized, update_item
+from .work_queue import (
+    ACTIVE,
+    QueueConflict,
+    add_work_item_log,
+    approve_work_queue,
+    publish_day,
+    publish_optimized,
+    queue_execution_analytics,
+    reassign_work_item,
+    update_item,
+)
 
 PAGE_SIZE = 25
 CASE_FIELDS = ("id", "external_id", "category", "created_at", "due_at", "impact", "estimated_effort_minutes", "status")
@@ -75,8 +86,12 @@ METRIC_LABELS = {
     "ineligible": "Over daily capacity", "pending": "Pending at close", "long_pending_eligible": "Long eligible cases pending",
 }
 QUEUE_EVENT_LABELS = {
-    "publish_queue": "Published queue", "claim_work_item": "Took case", "release_work_item": "Returned case",
+    "publish_queue": "Published queue", "publish_resource_plan": "Published resource plan",
+    "approve_queue": "Approved queue",
+    "claim_work_item": "Took case", "release_work_item": "Returned case",
     "complete_work_item": "Completed case", "defer_work_item": "Deferred case",
+    "reassign_work_item": "Reassigned case",
+    "log_comment": "Comment added", "log_incident": "Incident reported",
 }
 QUEUE_VIEWS = {"all": "All cases", "available": "Available", "mine": "My work"}
 WORK_ITEM_MESSAGES = {
@@ -373,6 +388,30 @@ def api_day_plan_what_if(request, pk):
 
 @login_required
 @require_POST
+def apply_what_if_capacity(request, pk):
+    """Integrate the What-If slider directly into the planning & publication flow."""
+    source = get_object_or_404(SimulationComparison.objects.only("id", "as_of", "days", "daily_capacity"), pk=pk)
+    raw_cap = (request.POST.get("capacity") or "").strip()
+    objective = (request.POST.get("objective") or "maximum-impact").strip()
+    try:
+        capacity = int(raw_cap)
+    except ValueError:
+        messages.error(request, "Capacity must be an integer between 1 and 1,440 minutes.")
+        return redirect("day-planning", pk=source.pk)
+    if not 1 <= capacity <= 1440:
+        messages.error(request, "Capacity must be an integer between 1 and 1,440 minutes.")
+        return redirect("day-planning", pk=source.pk)
+    try:
+        new_comp = compare_backlog(as_of=source.as_of, days=source.days, capacity=capacity, actor=request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("day-planning", pk=source.pk)
+    messages.success(request, f"Created simulation #{new_comp.pk} at {capacity} min/day ready to review and publish.")
+    return redirect(reverse("day-planning", args=[new_comp.pk]) + f"?objective={objective}")
+
+
+@login_required
+@require_POST
 def publish_day_plan(request, pk):
     get_object_or_404(SimulationComparison.objects.only("id"), pk=pk)
     objective = request.POST.get("objective")
@@ -398,8 +437,8 @@ def work_queues(request):
 @login_required
 @require_GET
 def work_queue(request, pk):
-    queue = get_object_or_404(WorkQueue.objects.select_related("policy"), pk=pk)
-    items = queue.items.select_related("case", "assignee", "plan").order_by("plan__completed_at", "plan__rank", "pk")
+    queue = get_object_or_404(WorkQueue.objects.select_related("policy", "approved_by"), pk=pk)
+    items = queue.items.select_related("case", "assignee", "assigned_resource", "plan").order_by("plan__completed_at", "plan__rank", "pk")
     completed = Q(status=WorkItem.Status.COMPLETED)
     summary = items.aggregate(
         total=Count("pk"), completed=Count("pk", filter=completed),
@@ -416,13 +455,14 @@ def work_queue(request, pk):
                     enumerate(sorted(finished, key=lambda row: (row[1], row[0])), start=1)}
     sequence = {pk: (position, actual_order[pk]) for position, (pk, _) in enumerate(finished, start=1)}
     summary["reordered"] = sum(planned != actual for planned, actual in sequence.values())
+    queue_actions = {"publish_queue", "publish_resource_plan", "approve_queue"}
     events = list(AuditEvent.objects.filter(
-        Q(action="publish_queue", entity_id=queue.pk)
-        | Q(action__in=QUEUE_EVENT_LABELS.keys() - {"publish_queue"}, entity_id__in=queue.items.values("pk")),
-    ).select_related("actor").order_by("-pk")[:20])
-    cases = dict(queue.items.filter(pk__in=[event.entity_id for event in events if event.action != "publish_queue"])
+        Q(action__in=queue_actions, entity_id=queue.pk)
+        | Q(action__in=QUEUE_EVENT_LABELS.keys() - queue_actions, entity_id__in=queue.items.values("pk")),
+    ).select_related("actor").order_by("-pk")[:25])
+    cases = dict(queue.items.filter(pk__in=[event.entity_id for event in events if event.action not in queue_actions])
                  .values_list("pk", "case__external_id"))
-    activity = [(event, QUEUE_EVENT_LABELS[event.action], cases.get(event.entity_id) if event.action != "publish_queue" else None)
+    activity = [(event, QUEUE_EVENT_LABELS.get(event.action, event.action), cases.get(event.entity_id) if event.action not in queue_actions else None)
                 for event in events]
     selected = request.GET.get("view", "all")
     if selected not in QUEUE_VIEWS:
@@ -434,9 +474,65 @@ def work_queue(request, pk):
     page = _page(items, request)
     for item in page:
         item.completion_order = sequence.get(item.pk)
-    return render(request, "work_queue.html", {"queue": queue, "summary": summary, "activity": activity,
+    analytics = queue_execution_analytics(queue)
+    recent_logs = list(
+        WorkItemLog.objects.filter(work_item__queue=queue)
+        .select_related("work_item__case", "author")
+        .order_by("-created_at")[:20]
+    )
+    operators = list(get_user_model().objects.filter(is_active=True).order_by("username"))
+    resources = list(Resource.objects.filter(is_active=True).order_by("code"))
+    breach_choices = [(k, v) for k, v in WorkItem.BreachReason.choices if k]
+    return render(request, "work_queue.html", {"queue": queue, "summary": summary, "analytics": analytics,
+                                               "activity": activity, "recent_logs": recent_logs,
+                                               "operators": operators, "resources": resources,
+                                               "breach_choices": breach_choices,
                                                "queue_view": selected, "queue_views": QUEUE_VIEWS,
                                                "page_obj": page})
+
+
+@login_required
+@require_POST
+def approve_queue_view(request, pk):
+    queue = get_object_or_404(WorkQueue, pk=pk)
+    approve_work_queue(queue, request.user, notes=request.POST.get("approval_notes", ""))
+    messages.success(request, f"Queue {queue.pk} approved for execution.")
+    return redirect("work-queue", pk=queue.pk)
+
+
+@login_required
+@require_POST
+def work_item_reassign(request, pk):
+    item = get_object_or_404(WorkItem, pk=pk)
+    back = reverse("work-queue", args=[item.queue_id])
+    form = WorkItemReassignForm(request.POST)
+    if not form.is_valid():
+        return _queue_error(request, "Invalid reassignment details.", back, 400)
+    User = get_user_model()
+    target_user = User.objects.filter(pk=form.cleaned_data["target_user_id"], is_active=True).first() if form.cleaned_data.get("target_user_id") else None
+    target_res = Resource.objects.filter(pk=form.cleaned_data["target_resource_id"], is_active=True).first() if form.cleaned_data.get("target_resource_id") else None
+    try:
+        reassign_work_item(item, request.user, target_user=target_user, target_resource=target_res, reason=form.cleaned_data.get("reason", ""))
+    except (QueueConflict, ValueError) as exc:
+        return _queue_error(request, str(exc), back, 409 if isinstance(exc, QueueConflict) else 400)
+    messages.success(request, "Case reassigned.")
+    return redirect(back)
+
+
+@login_required
+@require_POST
+def work_item_log(request, pk):
+    item = get_object_or_404(WorkItem, pk=pk)
+    back = reverse("work-queue", args=[item.queue_id])
+    form = WorkItemLogForm(request.POST)
+    if not form.is_valid():
+        return _queue_error(request, "Enter a valid comment or incident description.", back, 400)
+    try:
+        add_work_item_log(item, request.user, **form.cleaned_data)
+    except ValueError as exc:
+        return _queue_error(request, str(exc), back, 400)
+    messages.success(request, "Execution log entry recorded.")
+    return redirect(back)
 
 
 @login_required
@@ -707,10 +803,13 @@ def healthz(request):
             if remote:
                 return JsonResponse({"status": "ok"})
             return JsonResponse({"status": "ok", "vendor": connection.vendor, "remote": get_runtime_remote_state()})
-    except DatabaseError:
+    except DatabaseError as exc:
+        msg = str(exc).lower()
+        transient = any(tok in msg for tok in ("starting up", "in recovery mode", "connection refused", "timeout"))
+        status_code = "starting_up" if (transient and not remote) else "unavailable"
         payload = {"status": "unavailable"} if remote else {
-            "status": "unavailable",
-            "error": "Database connection failed.",
+            "status": status_code,
+            "error": "Database is starting up or recovering." if transient else "Database connection failed.",
         }
         return JsonResponse(payload, status=503)
 

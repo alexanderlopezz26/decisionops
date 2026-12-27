@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block title %}Resources & Profiles — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>Resources &amp; planning profiles</h1>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="seed_resources"><button type="submit" class="button button-ghost">Load sample operational team</button></form>
+</div>
+<p class="lead">Configure teams, shifts, capacities, skills, costs, and domain profiles to model real operational constraints.</p>
+{% include 'dc_nav.html' %}
+
+<section class="panel">
+  <h2>Active planning profiles</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Planning profiles table">
+    <table>
+      <thead><tr><th scope="col">Profile</th><th scope="col">Domain</th><th scope="col">Description</th><th scope="col">Enabled fields</th></tr></thead>
+      <tbody>
+        {% for p in profiles %}
+          <tr>
+            <th scope="row">{{ p.name }}{% if p.is_default %} <span class="badge badge-info">Default</span>{% endif %}</th>
+            <td>{{ p.get_domain_display }}</td>
+            <td>{{ p.description }}</td>
+            <td>{{ p.schema_config.enabled_fields|join:", " }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Human resources &amp; shifts</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Resources table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Resource</th>
+          <th scope="col">Team</th>
+          <th scope="col">Shift</th>
+          <th scope="col">Capacity</th>
+          <th scope="col">Skills</th>
+          <th scope="col">Hourly cost</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in resources %}
+          <tr>
+            <th scope="row">{{ r.code }} <span class="cell-sub">{{ r.name }}</span></th>
+            <td>{{ r.team.name|default:'—' }}</td>
+            <td>{{ r.get_shift_name_display }} <span class="cell-sub">{{ r.shift_start_minute }}–{{ r.shift_end_minute }} min</span></td>
+            <td>{{ r.daily_capacity_minutes }} min <span class="cell-sub">Max {{ r.max_load_pct }}%</span></td>
+            <td>{% for sk in r.skills %}<span class="badge">{{ sk }}</span> {% empty %}—{% endfor %}</td>
+            <td>{{ r.hourly_cost }}</td>
+            <td><span class="badge {% if r.is_active %}badge-ok{% else %}badge-warn{% endif %}">{% if r.is_active %}Active{% else %}Disabled{% endif %}</span></td>
+            <td>
+              <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle_resource"><input type="hidden" name="resource_id" value="{{ r.pk }}"><button type="submit" class="ghost">{% if r.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="empty-state">No resources configured yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Add resource</h2>
+  <form class="fields" method="post">{% csrf_token %}<input type="hidden" name="action" value="create_resource">{{ res_form.as_p }}<button type="submit">Create resource</button></form>
+</section>
+
+<section class="panel">
+  <h2>Add team</h2>
+  <form class="fields" method="post">{% csrf_token %}<input type="hidden" name="action" value="create_team">{{ team_form.as_p }}<button type="submit">Create team</button></form>
+</section>
+{% endblock %}

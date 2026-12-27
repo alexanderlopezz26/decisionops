@@ -1,0 +1,147 @@
+{% extends 'base.html' %}
+{% block title %}Scenario Lab — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>Scenario lab</h1>
+  <a class="button button-ghost" href="{% url 'decision-center' %}">Back to Decision Center</a>
+</div>
+<p class="lead">Simulate staffing absences, shift changes, duration shocks, new task bursts, tighter deadlines, and cost changes against your baseline plan.</p>
+{% include 'dc_nav.html' %}
+
+{% if not resources or not task_count %}
+  <section class="panel">
+    <h2>Prerequisites required</h2>
+    <p class="lead">Import open cases and configure at least one active resource before running scenarios.</p>
+    <div class="actions">
+      <a class="button" href="{% url 'imports' %}">Import cases</a>
+      <a class="button button-ghost" href="{% url 'dc-resources' %}">Configure resources</a>
+    </div>
+  </section>
+{% else %}
+  <section class="panel">
+    <h2>Scenario parameters</h2>
+    <form method="post">
+      {% csrf_token %}
+      <div class="fields">{{ form.as_p }}</div>
+      <fieldset class="scenario-fieldset">
+        <legend>Mark resources offline in scenario</legend>
+        <div class="checkbox-row">
+          {% for r in resources %}
+            <label class="chip-check"><input type="checkbox" name="disabled_resources" value="{{ r.code }}"{% if r.code in disabled_codes %} checked{% endif %}> {{ r.code }} ({{ r.name }})</label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button type="submit">Run scenario comparison</button>
+        {% if result and result.scenario.assignments %}
+          <button type="submit" name="publish_scenario" value="1" class="ghost">Approve &amp; publish scenario plan</button>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  {% if result %}
+    <section class="panel">
+      <div class="heading">
+        <h2>Baseline vs Scenario</h2>
+        <span class="badge badge-info">Plan stability: {{ result.diff.plan_stability_pct }}%</span>
+      </div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Baseline versus scenario metrics">
+        <table>
+          <thead><tr><th scope="col">Metric</th><th scope="col">Baseline</th><th scope="col">Scenario</th><th scope="col">Delta</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Cases attended</th><td>{{ result.baseline.metrics.scheduled }}</td><td>{{ result.scenario.metrics.scheduled }}</td><td><strong>{{ result.deltas.scheduled|stringformat:"+d" }}</strong></td></tr>
+            <tr><th scope="row">Cases deferred / unassigned</th><td>{{ result.baseline.metrics.unassigned }}</td><td>{{ result.scenario.metrics.unassigned }}</td><td>{{ result.deltas.unassigned|stringformat:"+d" }}</td></tr>
+            <tr><th scope="row">Completed on time</th><td>{{ result.baseline.metrics.on_time }}</td><td>{{ result.scenario.metrics.on_time }}</td><td>{{ result.deltas.on_time|stringformat:"+d" }}</td></tr>
+            <tr><th scope="row">Total impact</th><td>{{ result.baseline.metrics.total_impact }}</td><td>{{ result.scenario.metrics.total_impact }}</td><td><strong>{{ result.deltas.total_impact|stringformat:"+d" }}</strong></td></tr>
+            <tr><th scope="row">Operational cost</th><td>{{ result.baseline.metrics.total_cost }}</td><td>{{ result.scenario.metrics.total_cost }}</td><td>{{ result.deltas.total_cost }}</td></tr>
+            <tr><th scope="row">Utilization</th><td>{{ result.baseline.metrics.utilization_pct }}%</td><td>{{ result.scenario.metrics.utilization_pct }}%</td><td>{{ result.deltas.utilization_pct }}%</td></tr>
+            <tr><th scope="row">Load balance std</th><td>{{ result.baseline.metrics.load_balance_stddev }}%</td><td>{{ result.scenario.metrics.load_balance_stddev }}%</td><td>{{ result.deltas.load_balance_stddev }}%</td></tr>
+            <tr><th scope="row">Solver runtime</th><td>{{ result.baseline.elapsed_ms }} ms</td><td>{{ result.scenario.elapsed_ms }} ms</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="heading">
+        <h2>Stochastic stress test &amp; duration sensitivity</h2>
+        <span class="badge badge-info">{{ result.stress_test.distribution }}</span>
+      </div>
+      <div class="notice notice-warn" role="status"><p>{{ result.stress_test.warning }}</p></div>
+      <ul class="kpi-grid" aria-label="Scenario stress test summary">
+        <li><strong>{{ result.stress_test.fits_capacity_prob_pct }}%</strong> Fits resource capacity</li>
+        <li><strong>{{ result.stress_test.p50_minutes }} / {{ result.stress_test.p90_minutes }} / {{ result.stress_test.p95_minutes }} min</strong> P50 / P90 / P95 load</li>
+        <li><strong>{{ result.stress_test.expected_on_time }}</strong> Expected on time (P10: {{ result.stress_test.p10_on_time }})</li>
+        <li><strong>{{ result.stress_test.mean_extra_arrivals }}</strong> Mean Poisson arrivals</li>
+      </ul>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Duration sensitivity sweep">
+        <table>
+          <thead><tr><th scope="col">Duration factor</th><th scope="col">Scheduled</th><th scope="col">On time</th><th scope="col">Impact</th><th scope="col">Cost</th><th scope="col">Utilization</th></tr></thead>
+          <tbody>
+            {% for pt in result.duration_sweep %}
+              <tr>
+                <th scope="row">{{ pt.duration_factor }}x</th>
+                <td>{{ pt.scheduled }}</td>
+                <td>{{ pt.on_time }}</td>
+                <td><strong>{{ pt.total_impact }}</strong></td>
+                <td>{{ pt.total_cost }}</td>
+                <td>{{ pt.utilization_pct }}%</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Resource load comparison</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Resource load comparison">
+        <table>
+          <thead><tr><th scope="col">Resource</th><th scope="col">Baseline load</th><th scope="col">Scenario load</th><th scope="col">Cases</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            {% for r in result.diff.resource_diff %}
+              <tr>
+                <th scope="row">{{ r.code }} <span class="cell-sub">{{ r.name }}</span></th>
+                <td>{{ r.baseline_util_pct }}%</td>
+                <td>{{ r.scenario_util_pct }}%</td>
+                <td>{{ r.baseline_cases }} -> {{ r.scenario_cases }}</td>
+                <td>{% if r.offline_in_scenario %}<span class="badge badge-danger">Offline</span>{% else %}<span class="badge badge-ok">Active</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {% if result.diff.removed or result.diff.added %}
+      <section class="panel">
+        <h2>Selection &amp; exclusion changes</h2>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Scenario diff table">
+          <table>
+            <thead><tr><th scope="col">Case</th><th scope="col">Change</th><th scope="col">Impact</th><th scope="col">Explanation</th></tr></thead>
+            <tbody>
+              {% for row in result.diff.added %}
+                <tr>
+                  <th scope="row">{{ row.external_id }}</th>
+                  <td><span class="badge badge-ok">Included</span></td>
+                  <td>{{ row.impact }}</td>
+                  <td>{{ row.reason }}</td>
+                </tr>
+              {% endfor %}
+              {% for row in result.diff.removed %}
+                <tr>
+                  <th scope="row">{{ row.external_id }}</th>
+                  <td><span class="badge badge-danger">Excluded</span></td>
+                  <td>{{ row.impact }}</td>
+                  <td>{{ row.reason }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endif %}
+  {% endif %}
+{% endif %}
+{% endblock %}
