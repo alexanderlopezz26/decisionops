@@ -1,0 +1,215 @@
+{% extends 'base.html' %}
+{% block title %}Decision Center — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>Decision Center</h1>
+  <div class="actions">
+    <a class="button button-ghost" href="{% url 'imports' %}">Import backlog</a>
+    <a class="button" href="{% url 'dc-scenario-lab' %}">Open scenario lab</a>
+  </div>
+</div>
+<p class="lead">Coordinate capacity, skills, policies, scenario stress tests, plan approvals, and execution compliance in one auditable workflow.</p>
+{% include 'dc_nav.html' %}
+
+<section class="panel">
+  <h2>Operational readiness</h2>
+  <ul class="kpi-grid" aria-label="Operational readiness metrics">
+    <li><strong>{{ open_count }}</strong> Open backlog cases</li>
+    <li><strong>{{ overdue_count }}</strong> Overdue open cases</li>
+    <li><strong>{{ resource_count }}</strong> Active resources ({{ team_count }} teams)</li>
+    <li><strong>{{ total_capacity }} min</strong> Daily resource capacity</li>
+    <li><strong>{% if queue_analytics %}{{ queue_analytics.plan_stability_pct }}%{% else %}—{% endif %}</strong> Latest plan stability</li>
+  </ul>
+  <ol class="workflow-steps" aria-label="Decision workflow">
+    <li><a href="{% url 'imports' %}">Import &amp; validate</a><span class="cell-sub">{{ import_count }} batches</span></li>
+    <li><a href="{% url 'dc-resources' %}">Configure capacity</a><span class="cell-sub">{{ resource_count }} resources</span></li>
+    <li><a href="#solver-comparison">Compare solvers</a><span class="cell-sub">Hard vs soft rules</span></li>
+    <li><a href="{% url 'dc-scenario-lab' %}">Test scenarios</a><span class="cell-sub">Stress &amp; stability</span></li>
+    <li><a href="{% url 'work-queues' %}">Approve &amp; execute</a><span class="cell-sub">Shared audit queue</span></li>
+    <li><a href="{% url 'dc-calibration' %}">Calibrate risk</a><span class="cell-sub">Chronological backtest</span></li>
+  </ol>
+</section>
+
+{% if not resource_count %}
+  <section class="panel">
+    <h2>Configure your operational team</h2>
+    <p class="lead">Define human resources with skills, shifts, capacity, and costs to unlock resource-constrained optimization and load balancing.</p>
+    <div class="actions">
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="seed_resources"><button type="submit">Load sample operational team</button></form>
+      <a class="button button-ghost" href="{% url 'dc-resources' %}">Configure resources manually</a>
+    </div>
+  </section>
+{% elif not open_count %}
+  <section class="panel">
+    <h2>No open cases to plan</h2>
+    <p class="lead">Import a CSV or Excel backlog or run a connector simulation sync to evaluate resource-constrained schedules.</p>
+    <div class="actions">
+      <a class="button" href="{% url 'imports' %}">Import cases</a>
+      <a class="button button-ghost" href="{% url 'dc-connectors' %}">Open connectors</a>
+    </div>
+  </section>
+{% else %}
+  <section class="panel" id="solver-comparison">
+    <div class="heading">
+      <h2>Policy &amp; solver comparison</h2>
+      <span class="badge {% if cpsat.available %}badge-ok{% else %}badge-info{% endif %}">
+        {% if cpsat.available %}OR-Tools CP-SAT available{% else %}Native exact &amp; heuristic engine{% endif %}
+      </span>
+    </div>
+    <p class="lead">Hard constraints (skills, shifts, capacity, dependencies) are never violated. Soft preferences balance impact, SLA protection, load balance, and cost.</p>
+    <form class="fields" method="get">
+      <p>
+        <label for="dc-solver">Active solver</label>
+        <select id="dc-solver" name="solver">
+          {% for key, label in solver_choices %}
+            <option value="{{ key }}"{% if key == selected_solver %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </p>
+      <p>
+        <label for="dc-strict-sla"><input id="dc-strict-sla" type="checkbox" name="strict_sla" value="1"{% if strict_sla %} checked{% endif %}> Strict SLA hard mode</label>
+      </p>
+      <button type="submit">Evaluate plans</button>
+    </form>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Solver comparison table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Solver</th>
+            <th scope="col">Scheduled</th>
+            <th scope="col">Unassigned</th>
+            <th scope="col">On time</th>
+            <th scope="col">SLA met</th>
+            <th scope="col">Impact</th>
+            <th scope="col">Cost</th>
+            <th scope="col">Balance std</th>
+            <th scope="col">Runtime</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in solver_comparison.rows %}
+            <tr>
+              <th scope="row">
+                {{ row.label }}
+                {% if row.solver == selected_solver %}<span class="badge badge-info">Selected</span>{% endif %}
+                {% if row.fallback_from %}<span class="cell-sub">Scaled heuristic fallback</span>{% endif %}
+              </th>
+              <td>{{ row.scheduled }} / {{ row.total_tasks }}</td>
+              <td>{{ row.unassigned }}</td>
+              <td>{{ row.on_time }}</td>
+              <td>{% if row.sla_met_pct is not None %}{{ row.sla_met_pct }}%{% else %}—{% endif %}</td>
+              <td><strong>{{ row.total_impact }}</strong></td>
+              <td>{{ row.total_cost }}</td>
+              <td>{{ row.load_balance_stddev }}%</td>
+              <td>{{ row.elapsed_ms }} ms</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if not cpsat.available %}
+      <p class="cell-sub">{{ cpsat.reason }}</p>
+    {% endif %}
+  </section>
+
+  {% if active_plan %}
+    <section class="panel">
+      <div class="heading">
+        <h2>Resource load &amp; assignments</h2>
+        <span class="badge {% if active_plan.feasible_all %}badge-ok{% else %}badge-warn{% endif %}">
+          {% if active_plan.feasible_all %}All tasks feasible{% else %}Partial feasible plan{% endif %}
+        </span>
+      </div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Resource utilization table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Resource</th>
+              <th scope="col">Team</th>
+              <th scope="col">Shift</th>
+              <th scope="col">Cases</th>
+              <th scope="col">Used / Capacity</th>
+              <th scope="col">Utilization</th>
+              <th scope="col">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in active_plan.per_resource %}
+              <tr>
+                <th scope="row">{{ r.code }} <span class="cell-sub">{{ r.name }}</span></th>
+                <td>{{ r.team_code|default:'—' }}</td>
+                <td>{{ r.shift }}</td>
+                <td>{{ r.cases_assigned }}</td>
+                <td>{{ r.used_minutes }} / {{ r.capacity_minutes }} min</td>
+                <td><meter min="0" max="100" value="{{ r.utilization_pct }}" aria-label="{{ r.code }} utilization"></meter> {{ r.utilization_pct }}%</td>
+                <td>{{ r.cost }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if active_plan.assignments %}
+        <form class="fields publish-queue" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="publish_resource_plan">
+          <input type="hidden" name="solver" value="{{ selected_solver }}">
+          {% if strict_sla %}<input type="hidden" name="strict_sla" value="1">{% endif %}
+          <p><label for="dc-approval-notes">Approval notes (optional)</label><input id="dc-approval-notes" name="approval_notes" maxlength="300" placeholder="Reviewed capacity and SLA priorities"></p>
+          <button type="submit">Approve &amp; publish plan to queue</button>
+        </form>
+      {% endif %}
+    </section>
+
+    {% if active_plan.conflicts %}
+      <section class="panel">
+        <div class="heading">
+          <h2>Constraint conflicts &amp; explanations</h2>
+          <span class="badge badge-warn">{{ active_plan.conflicts|length }} unassigned</span>
+        </div>
+        {% if active_plan.recommendations %}
+          <div class="notice notice-warn" role="status">
+            <p><strong>Recommended actions:</strong> {% for rec in active_plan.recommendations %}{{ rec }}{% if not forloop.last %} | {% endif %}{% endfor %}</p>
+          </div>
+        {% endif %}
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Conflict diagnosis table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Case</th>
+                <th scope="col">Hard constraint</th>
+                <th scope="col">Why unassigned</th>
+                <th scope="col">Recommendation</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in active_plan.conflicts|slice:":15" %}
+                <tr>
+                  <th scope="row">{{ c.external_id }} <span class="cell-sub">{{ c.category }} · {{ c.effort }} min</span></th>
+                  <td><span class="badge badge-danger">{{ c.hard_constraint }}</span></td>
+                  <td>{{ c.reason }}</td>
+                  <td>{{ c.recommendation }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endif %}
+  {% endif %}
+{% endif %}
+
+{% if latest_queue and queue_analytics %}
+  <section class="panel">
+    <div class="heading">
+      <h2>Latest execution compliance</h2>
+      <a class="button button-ghost" href="{% url 'work-queue' latest_queue.pk %}">Open queue</a>
+    </div>
+    <ul class="kpi-grid" aria-label="Execution compliance metrics">
+      <li><strong>{{ queue_analytics.completion_rate_pct }}%</strong> Completion rate</li>
+      <li><strong>{% if queue_analytics.actual_sla_pct is not None %}{{ queue_analytics.actual_sla_pct }}%{% else %}—{% endif %}</strong> Actual SLA met</li>
+      <li><strong>{{ queue_analytics.effort_variance_pct }}%</strong> Effort variance</li>
+      <li><strong>{{ queue_analytics.incident_count }}</strong> Logged incidents</li>
+    </ul>
+  </section>
+{% endif %}
+{% endblock %}

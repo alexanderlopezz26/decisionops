@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+{% block title %}Operational Connectors — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>Operational connectors</h1>
+  <a class="button button-ghost" href="{% url 'imports' %}">Standard CSV imports</a>
+</div>
+<p class="lead">Import CSV or Excel (.xlsx) files with reusable mappings and configure ServiceNow, Jira, REST API, or Webhook integrations. Connectors default to read-only or simulation mode; external write-back requires explicit permissions and sandbox verification.</p>
+{% include 'dc_nav.html' %}
+
+<section class="panel">
+  <h2>CSV / Excel (.xlsx) mapped import</h2>
+  <form class="fields" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="mapped_import">
+    {{ import_form.as_p }}
+    <button type="submit">Run import</button>
+  </form>
+  {% if import_result %}
+    <div class="notice" role="status">
+      <p>
+        {% if import_result.dry_run %}
+          Simulation preview ({{ import_result.format|upper }}): {{ import_result.valid_count }} valid ({{ import_result.would_create }} new, {{ import_result.would_update }} updates), {{ import_result.rejected_count }} rejected.
+        {% else %}
+          Applied ({{ import_result.format|upper }}): {{ import_result.created_count }} created, {{ import_result.updated_count }} updated, {{ import_result.unchanged_count }} unchanged, {{ import_result.rejected_count }} rejected.
+        {% endif %}
+      </p>
+    </div>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Configured connectors</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Configured connectors table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Type</th>
+          <th scope="col">Sync mode</th>
+          <th scope="col">External writes</th>
+          <th scope="col">Last cursor</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in connectors %}
+          <tr>
+            <th scope="row">{{ c.name }} <span class="cell-sub">{{ c.base_url|default:'Local / inbound' }}</span></th>
+            <td><span class="badge">{{ c.get_connector_type_display }}</span></td>
+            <td><span class="badge badge-info">{{ c.get_sync_mode_display }}</span></td>
+            <td>{% if c.write_permitted and c.sandbox_verified %}<span class="badge badge-warn">Enabled</span>{% else %}<span class="badge badge-ok">Blocked by default</span>{% endif %}</td>
+            <td>{{ c.last_cursor|default:'—' }}</td>
+            <td>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="simulate_sample_sync">
+                <input type="hidden" name="connector_id" value="{{ c.pk }}">
+                <button type="submit" class="ghost">Run simulation sync</button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="empty-state">No connectors configured yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Add connector</h2>
+  <form class="fields" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create_connector">
+    {{ conn_form.as_p }}
+    <button type="submit">Save connector</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Recent sync runs</h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Sync runs history">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Run</th>
+          <th scope="col">Connector</th>
+          <th scope="col">Mode</th>
+          <th scope="col">Status</th>
+          <th scope="col">Fetched</th>
+          <th scope="col">Created / Updated / Unchanged</th>
+          <th scope="col">Rejected</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in sync_runs %}
+          <tr>
+            <th scope="row">#{{ r.pk }} <span class="cell-sub">{{ r.started_at|date:'Y-m-d H:i' }}</span></th>
+            <td>{{ r.connector.name }}</td>
+            <td>{{ r.get_mode_display }}</td>
+            <td><span class="badge {% if r.status == 'success' %}badge-ok{% elif r.status == 'partial' %}badge-warn{% else %}badge-danger{% endif %}">{{ r.get_status_display }}</span></td>
+            <td>{{ r.fetched_count }}</td>
+            <td>{{ r.created_count }} / {{ r.updated_count }} / {{ r.unchanged_count }}</td>
+            <td>{{ r.rejected_count }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" class="empty-state">No sync runs recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

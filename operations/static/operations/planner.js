@@ -8,6 +8,7 @@
   const readout = widget.querySelector('[data-whatif-cap]');
   const body = widget.querySelector('[data-whatif-body]');
   const status = widget.querySelector('[data-whatif-status]');
+  const applyInput = widget.querySelector('[data-whatif-apply-input]');
   if (!endpoint || !slider || !body) return;
 
   let timer = null;
@@ -50,6 +51,7 @@
 
   slider.addEventListener('input', () => {
     if (readout) readout.textContent = `${slider.value} min`;
+    if (applyInput) applyInput.value = slider.value;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => run(slider.value), 180);
   });

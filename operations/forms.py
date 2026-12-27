@@ -5,7 +5,7 @@ from django.contrib.auth.password_validation import validate_password
 from .accounts import USER_ROLES
 from .day_planning import OPTIMIZED
 from .ingestion import MAX_BYTES
-from .models import Case
+from .models import Case, WorkItem
 from .replanning import REPLAN_STRATEGIES
 
 
@@ -68,6 +68,10 @@ class WorkItemForm(forms.Form):
     action = forms.ChoiceField(choices=[(action, action) for action in ("claim", "release", "complete", "defer")])
     actual_minutes = forms.IntegerField(min_value=1, max_value=100_000, required=False)
     reason = forms.CharField(max_length=240, required=False)
+    breach_reason = forms.ChoiceField(
+        choices=[("", "—"), *[(k, v) for k, v in WorkItem.BreachReason.choices if k]],
+        required=False,
+    )
 
     def clean(self):
         data = super().clean()

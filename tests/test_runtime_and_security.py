@@ -152,7 +152,8 @@ def test_remote_credentials_and_tunnel_config(tmp_path):
 
 
 @pytest.mark.django_db
-def test_healthz_system_status_and_503_guard(client, django_user_model):
+def test_healthz_system_status_and_503_guard(client, django_user_model, tmp_path, monkeypatch):
+    monkeypatch.setenv("DECISIONOPS_DATA_DIR", str(tmp_path))
     resp = client.get(reverse("healthz"))
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"

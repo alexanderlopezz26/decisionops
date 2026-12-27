@@ -25,6 +25,15 @@
         <tbody data-whatif-body></tbody>
       </table>
     </div>
+    <div class="actions publish-queue">
+      <form method="post" action="{% url 'apply-what-if' comparison.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="capacity" value="{{ selected_capacity }}" data-whatif-apply-input>
+        <input type="hidden" name="objective" value="{{ selected.key|default:'maximum-impact' }}">
+        <button type="submit">Apply capacity as new simulation</button>
+      </form>
+      <a class="button button-ghost" href="{% url 'dc-scenario-lab' %}">Open full scenario lab</a>
+    </div>
   </section>
   <script defer src="{% static 'operations/planner.js' %}"></script>
   {% if impact_change is not None %}

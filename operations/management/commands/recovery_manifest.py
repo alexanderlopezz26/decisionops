@@ -1,6 +1,7 @@
 import hashlib
 import json
 from datetime import datetime
+from decimal import Decimal
 
 from django.apps import apps
 from django.core.management.base import BaseCommand, CommandError
@@ -10,6 +11,8 @@ from django.db import DatabaseError
 def encode_value(value):
     if isinstance(value, datetime):
         return value.isoformat(timespec="microseconds")
+    if isinstance(value, Decimal):
+        return str(value)
     raise TypeError(f"Unsupported recovery manifest value type: {type(value).__name__}")
 
 

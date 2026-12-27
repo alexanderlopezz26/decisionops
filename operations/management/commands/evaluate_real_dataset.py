@@ -125,6 +125,8 @@ def load_uci_incidents(zip_path, *, max_incidents=1000):
     ordered = sorted(incidents.values(), key=lambda item: (item["created_at"], item["external_id"]))
     efforts_observed = []
     cases = []
+    sla_native_count = 0
+    sla_imputed_count = 0
     for inc in ordered[:max_incidents]:
         created = inc["created_at"]
         resolved = inc["resolved_at"]
@@ -138,8 +140,11 @@ def load_uci_incidents(zip_path, *, max_incidents=1000):
 
         due = inc["due_at"]
         if due is None or due < created:
+            sla_imputed_count += 1
             sla_hours = PRIORITY_SLA_HOURS.get(inc["priority_label"], 24)
             due = created + timedelta(hours=sla_hours)
+        else:
+            sla_native_count += 1
 
         base_impact = IMPACT_SCORE.get(inc["impact_label"], 50)
         bonus = PRIORITY_BONUS.get(inc["priority_label"], 0)
@@ -154,14 +159,18 @@ def load_uci_incidents(zip_path, *, max_incidents=1000):
             effort=effort,
         ))
 
+    evaluated = len(cases)
     stats = {
         "raw_event_rows": raw_rows,
         "unique_incidents_total": len(incidents),
         "malformed_rows": malformed,
-        "evaluated_cases": len(cases),
+        "evaluated_cases": evaluated,
         "categories_count": len({c.category for c in cases}),
         "median_effort_min": round(median(efforts_observed), 1) if efforts_observed else 0,
         "max_effort_min": max(efforts_observed) if efforts_observed else 0,
+        "sla_native_count": sla_native_count,
+        "sla_imputed_count": sla_imputed_count,
+        "sla_imputed_pct": round(100.0 * sla_imputed_count / evaluated, 1) if evaluated else 0.0,
     }
     return cases, stats
 

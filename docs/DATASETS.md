@@ -40,9 +40,11 @@ Command:
 
 | Policy | Processed | On Time | SLA Met (%) | Impact Processed | Utilization (%) | Engine (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fifo` v1 | 35 | 1 | 2.9% | 1,990 | 99.9% | 2.06 |
-| `weighted` v1 | 53 | 1 | 1.9% | 4,070 | 99.8% | 4.41 |
-| **`sla_aware` v1** | **90** | **18** | **20.0%** | **5,445** | **98.9%** | **4.39** |
+| `fifo` v1 | 35 | 1 | 2.9% | 1,990 | 99.9% | 2.02 |
+| `weighted` v1 | 53 | 1 | 1.9% | 4,070 | 99.8% | 4.50 |
+| **`sla_aware` v1** | **90** | **18** | **20.0%** | **5,445** | **98.9%** | **4.50** |
+
+> **Methodological note on the 18× on-time ratio (`1 -> 18`) and missing SLAs:** In the first 1,000 chronological UCI incidents, **100.0% (1,000 / 1,000)** lacked a valid native `sla_due` timestamp and were imputed using the documented ITIL priority fallback (`4h / 8h / 24h / 72h`). Under severe overload (752 open cases, median derived effort 240 min vs 4,800 min total budget), `weighted` v1 spent capacity on already-breached cases (`urgency = 1.0`) and finished only 1 case on time, whereas `sla_aware` v1 prioritized rescuable cases (`18` on time). This `18 / 1` ratio is a benchmark-specific small-denominator artifact under documented imputation hypotheses, not a general commercial guarantee. See [UNCERTAINTY_CALIBRATION.md](UNCERTAINTY_CALIBRATION.md) for chronological walk-forward backtesting and Wilson 95% confidence intervals.
 
 ### First-Day Optimization & Monte Carlo Risk (27.89 ms total)
 

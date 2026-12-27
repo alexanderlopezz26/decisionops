@@ -8,8 +8,17 @@
 <ul class="meta-bar" aria-label="Queue metadata">
   <li><span class="badge badge-info">{{ queue.policy.name|upper }} v{{ queue.policy.version }}</span></li>
   <li><span class="meta-label">Day</span> {{ queue.day }}</li>
+  <li><span class="badge {% if queue.approval_status == 'approved' %}badge-ok{% else %}badge-warn{% endif %}">{{ queue.get_approval_status_display }}</span></li>
+  {% if queue.approved_by %}<li><span class="meta-label">Approved by</span> {{ queue.approved_by.get_username }}</li>{% endif %}
   <li><a href="{% url 'simulation-detail' queue.comparison_id %}?policy={{ queue.policy.name }}">Source comparison</a></li>
 </ul>
+{% if queue.approval_status == 'draft' %}
+  <form class="panel fields" method="post" action="{% url 'approve-queue' queue.pk %}">
+    {% csrf_token %}
+    <p><label for="queue-approval-notes">Approval notes</label><input id="queue-approval-notes" name="approval_notes" maxlength="300"></p>
+    <button type="submit">Approve queue</button>
+  </form>
+{% endif %}
 <section class="panel">
   <div class="heading">
     <h2>Execution</h2>
@@ -23,9 +32,34 @@
     <li><strong>{{ summary.completed_planned }} min</strong> planned for completed cases</li>
     <li><strong>{{ summary.actual }} min</strong> logged for completed cases</li>
     {% if summary.completed %}<li><strong>{{ summary.effort_delta|stringformat:"+d" }} min</strong> logged versus planned</li>{% endif %}
+    {% if analytics %}
+      <li><strong>{{ analytics.plan_stability_pct }}%</strong> Plan stability</li>
+      <li><strong>{{ analytics.reassignments }}</strong> Reassignments</li>
+      <li><strong>{{ analytics.incident_count }}</strong> Logged incidents</li>
+    {% endif %}
   </ul>
   {% if summary.completed > 1 %}<p><strong>{{ summary.reordered }} of {{ summary.completed }}</strong> completed cases changed position. Order compares only completed cases, using planned and logged finish times.</p>{% endif %}
   {% if queue.excluded_count %}<p class="lead">{{ queue.excluded_count }} planned cases were already closed, unavailable or reserved when published.</p>{% endif %}
+  {% if analytics and analytics.cumulative_load %}
+    <h3>Planned vs actual load by resource</h3>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Cumulative load by resource">
+      <table>
+        <thead><tr><th scope="col">Owner / Resource</th><th scope="col">Cases</th><th scope="col">Completed</th><th scope="col">On time</th><th scope="col">Planned (min)</th><th scope="col">Actual (min)</th></tr></thead>
+        <tbody>
+          {% for row in analytics.cumulative_load %}
+            <tr>
+              <th scope="row">{{ row.owner }}</th>
+              <td>{{ row.cases }}</td>
+              <td>{{ row.completed }}</td>
+              <td>{{ row.on_time }}</td>
+              <td>{{ row.planned_minutes }}</td>
+              <td>{{ row.actual_minutes }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
 </section>
 <section class="panel">
   <h2>Scheduled work</h2>
@@ -63,8 +97,10 @@
             </td>
             <td>
               <span class="badge {% if item.status == 'completed' %}badge-ok{% elif item.status == 'deferred' %}badge-warn{% elif item.status == 'in_progress' %}badge-info{% endif %}">{{ item.get_status_display }}</span>
+              {% if item.assigned_resource %}<span class="cell-sub">{{ item.assigned_resource.code }}</span>{% endif %}
               {% if item.assignee %}<span class="cell-sub">{{ item.assignee.get_username }}</span>{% endif %}
               {% if item.actual_minutes %}<span class="cell-sub">{{ item.actual_minutes }} min logged</span>{% endif %}
+              {% if item.breach_reason %}<span class="cell-sub">{{ item.get_breach_reason_display }}</span>{% endif %}
               {% if item.defer_reason %}<span class="cell-sub">{{ item.defer_reason }}</span>{% endif %}
             </td>
             <td>
@@ -81,6 +117,14 @@
                       <input type="hidden" name="view" value="{{ queue_view }}">
                       <input type="hidden" name="page" value="{{ page_obj.number }}">
                       <p><label for="actual-{{ item.pk }}">Actual minutes</label><input id="actual-{{ item.pk }}" name="actual_minutes" type="number" min="1" max="100000" required></p>
+                      <p><label for="breach-{{ item.pk }}">Breach reason (if late)</label>
+                        <select id="breach-{{ item.pk }}" name="breach_reason">
+                          <option value="">—</option>
+                          {% for code, label in breach_choices %}
+                            <option value="{{ code }}">{{ label }}</option>
+                          {% endfor %}
+                        </select>
+                      </p>
                       <button name="action" value="complete">Complete</button>
                     </form>
                   {% endif %}
@@ -90,6 +134,47 @@
                       <input type="hidden" name="page" value="{{ page_obj.number }}">
                       <p><label for="reason-{{ item.pk }}">Deferral reason</label><input id="reason-{{ item.pk }}" name="reason" maxlength="240" required></p>
                       <button class="ghost" name="action" value="defer">Defer</button>
+                    </form>
+                  </details>
+                  <details><summary>Reassign case</summary>
+                    <form class="fields" method="post" action="{% url 'work-item-reassign' item.pk %}">{% csrf_token %}
+                      <p><label for="op-{{ item.pk }}">Operator</label>
+                        <select id="op-{{ item.pk }}" name="target_user_id">
+                          <option value="">—</option>
+                          {% for op in operators %}
+                            <option value="{{ op.pk }}">{{ op.username }}</option>
+                          {% endfor %}
+                        </select>
+                      </p>
+                      <p><label for="res-{{ item.pk }}">Resource</label>
+                        <select id="res-{{ item.pk }}" name="target_resource_id">
+                          <option value="">—</option>
+                          {% for r in resources %}
+                            <option value="{{ r.pk }}">{{ r.code }}</option>
+                          {% endfor %}
+                        </select>
+                      </p>
+                      <p><label for="rreason-{{ item.pk }}">Reason</label><input id="rreason-{{ item.pk }}" name="reason" maxlength="240"></p>
+                      <button class="ghost" type="submit">Reassign</button>
+                    </form>
+                  </details>
+                  <details><summary>Comment / incident</summary>
+                    <form class="fields" method="post" action="{% url 'work-item-log' item.pk %}">{% csrf_token %}
+                      <p><label for="ltype-{{ item.pk }}">Entry type</label>
+                        <select id="ltype-{{ item.pk }}" name="entry_type">
+                          <option value="comment">Comment</option>
+                          <option value="incident">Incident</option>
+                        </select>
+                      </p>
+                      <p><label for="lsev-{{ item.pk }}">Severity</label>
+                        <select id="lsev-{{ item.pk }}" name="severity">
+                          <option value="info">Info</option>
+                          <option value="warning">Warning</option>
+                          <option value="critical">Critical</option>
+                        </select>
+                      </p>
+                      <p><label for="lmsg-{{ item.pk }}">Details</label><input id="lmsg-{{ item.pk }}" name="message" maxlength="1500" required></p>
+                      <button class="ghost" type="submit">Save log</button>
                     </form>
                   </details>
                 </div>
@@ -104,6 +189,27 @@
   </div>
   {% include 'pagination.html' %}
 </section>
+{% if recent_logs %}
+  <section class="panel">
+    <h2>Operational comments &amp; incidents</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Operational logs">
+      <table>
+        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Case</th><th scope="col">Type</th><th scope="col">Author</th><th scope="col">Details</th></tr></thead>
+        <tbody>
+          {% for entry in recent_logs %}
+            <tr>
+              <td>{{ entry.created_at|date:'Y-m-d H:i' }}</td>
+              <th scope="row">{{ entry.work_item.case.external_id }}</th>
+              <td><span class="badge {% if entry.severity == 'critical' %}badge-danger{% elif entry.severity == 'warning' %}badge-warn{% else %}badge-info{% endif %}">{{ entry.get_entry_type_display }}</span></td>
+              <td>{{ entry.author.get_username|default:'—' }}</td>
+              <td>{{ entry.message }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
 <section class="panel">
   <h2>Recent activity</h2>
   <div class="table-wrap">

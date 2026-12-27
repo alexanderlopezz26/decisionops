@@ -357,49 +357,139 @@ def detect_local_postgres(data_dir: Path | None = None) -> dict:
     }
 
 
-def ensure_local_pg187_running(host: str, port: str | int, data_dir: Path | None = None) -> bool:
-    """If targeting local isolated PG 18.7 and it is stopped, start it via pg_ctl."""
-    if not is_loopback_host(host):
-        return False
+def _pg_isready_state(bin_dir: Path | None, host: str, port: str | int) -> str:
+    """Return 'ready', 'starting_up', or 'unreachable' using pg_isready when available."""
     import socket
 
-    try:
-        with socket.create_connection(("127.0.0.1", int(port)), timeout=1.0):
-            return True
-    except OSError:
-        pass
-
-    root = data_dir if data_dir is not None else get_data_dir()
-    local_app = Path(os.environ.get("LOCALAPPDATA") or root.parent)
-    for pg_root in (root / "pg187", local_app / "DecisionOps" / "pg187"):
-        pg_ctl = pg_root / "pgsql" / "bin" / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl")
-        pg_data = pg_root / "data"
-        if pg_ctl.is_file() and (pg_data / "PG_VERSION").is_file():
-            log_path = pg_root / "pg187.log"
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    if bin_dir is not None:
+        pg_isready = bin_dir / ("pg_isready.exe" if os.name == "nt" else "pg_isready")
+        if pg_isready.is_file():
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             try:
-                # Detach stdio pipes completely so postgres.exe never blocks pg_ctl or subprocess.run.
                 proc = subprocess.run(
-                    [str(pg_ctl), "-D", str(pg_data), "-l", str(log_path), "-w", "-t", "20", "start"],
+                    [str(pg_isready), "-h", str(host), "-p", str(port), "-t", "2"],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
-                    close_fds=True,
-                    timeout=25,
+                    timeout=5,
                     check=False,
                     creationflags=creationflags,
                 )
                 if proc.returncode == 0:
-                    return True
-                # Verify TCP port directly in case pg_ctl reported already-starting/running.
-                try:
-                    with socket.create_connection(("127.0.0.1", int(port)), timeout=2.0):
-                        return True
-                except OSError:
-                    return False
+                    return "ready"
+                if proc.returncode == 1:
+                    return "starting_up"
+                return "unreachable"
             except (OSError, subprocess.SubprocessError):
-                return False
-    return False
+                pass
+    try:
+        with socket.create_connection((host if host != "localhost" else "127.0.0.1", int(port)), timeout=1.0):
+            return "ready"
+    except OSError:
+        return "unreachable"
+
+
+def _find_local_pg187_roots(data_dir: Path | None = None) -> list[Path]:
+    root = data_dir if data_dir is not None else get_data_dir()
+    local_app = Path(os.environ.get("LOCALAPPDATA") or root.parent)
+    candidates = [root / "pg187", local_app / "DecisionOps" / "pg187"]
+    seen: set[str] = set()
+    unique: list[Path] = []
+    for cand in candidates:
+        key = str(cand).lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(cand)
+    return unique
+
+
+def local_pg187_status(host: str, port: str | int, data_dir: Path | None = None) -> dict:
+    """Inspect local isolated PG 18.7 installation state without mutating data files."""
+    if not is_loopback_host(host):
+        return {"installed": False, "state": "external"}
+    for pg_root in _find_local_pg187_roots(data_dir):
+        bin_dir = pg_root / "pgsql" / "bin"
+        pg_ctl = bin_dir / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl")
+        pg_data = pg_root / "data"
+        if pg_ctl.is_file() and (pg_data / "PG_VERSION").is_file():
+            state = _pg_isready_state(bin_dir, "127.0.0.1", port)
+            pid_file = pg_data / "postmaster.pid"
+            stale_pid = pid_file.is_file() and state == "unreachable"
+            return {
+                "installed": True,
+                "state": "running" if state == "ready" else ("starting_up" if state == "starting_up" else "stopped"),
+                "pg_root": str(pg_root),
+                "stale_pid_detected": stale_pid,
+            }
+    return {"installed": False, "state": "not_installed"}
+
+
+def ensure_local_pg187_running(
+    host: str,
+    port: str | int,
+    data_dir: Path | None = None,
+    *,
+    startup_timeout: int = 45,
+) -> bool:
+    """If targeting local isolated PG 18.7 and it is stopped, start it cleanly via pg_ctl."""
+    if not is_loopback_host(host):
+        return False
+    import time
+
+    for pg_root in _find_local_pg187_roots(data_dir):
+        bin_dir = pg_root / "pgsql" / "bin"
+        pg_ctl = bin_dir / ("pg_ctl.exe" if os.name == "nt" else "pg_ctl")
+        pg_data = pg_root / "data"
+        if not (pg_ctl.is_file() and (pg_data / "PG_VERSION").is_file()):
+            continue
+
+        current_state = _pg_isready_state(bin_dir, "127.0.0.1", port)
+        if current_state == "ready":
+            return True
+
+        log_path = pg_root / "pg187.log"
+        # Use CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP (never combine CREATE_NO_WINDOW
+        # with DETACHED_PROCESS, and isolate postgres.exe from parent Ctrl-C / 0xC000013A).
+        # Prefer CREATE_BREAKAWAY_FROM_JOB when permitted by the host Windows Job Object.
+        base_flags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+        breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+        flag_candidates = [base_flags | breakaway, base_flags] if breakaway else [base_flags]
+        wait_seconds = max(15, int(startup_timeout))
+        if current_state != "starting_up":
+            for creationflags in flag_candidates:
+                try:
+                    # Detach stdio pipes completely so postgres.exe never blocks pg_ctl or subprocess.run.
+                    proc = subprocess.run(
+                        [str(pg_ctl), "-D", str(pg_data), "-l", str(log_path), "-w", "-t", str(wait_seconds), "start"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        close_fds=True,
+                        timeout=wait_seconds + 10,
+                        check=False,
+                        creationflags=creationflags,
+                    )
+                    if proc.returncode == 0 and _pg_isready_state(bin_dir, "127.0.0.1", port) == "ready":
+                        return True
+                    break
+                except (OSError, subprocess.SubprocessError):
+                    continue
+
+        # Wait briefly for WAL crash recovery / cold boot to finish accepting connections.
+        deadline = time.monotonic() + min(15.0, float(wait_seconds))
+        while time.monotonic() < deadline:
+            state = _pg_isready_state(bin_dir, "127.0.0.1", port)
+            if state == "ready":
+                return True
+            if state == "unreachable":
+                break
+            time.sleep(0.5)
+        return _pg_isready_state(bin_dir, "127.0.0.1", port) == "ready"
+
+    return _pg_isready_state(None, "127.0.0.1", port) == "ready"
 
 
 def test_connection(profile: dict) -> dict:

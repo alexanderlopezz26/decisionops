@@ -1,0 +1,7 @@
+<nav class="policies dc-subnav" aria-label="Decision Center sections">
+  <a href="{% url 'decision-center' %}"{% if dc_section == 'overview' %} aria-current="page"{% endif %}>Overview</a>
+  <a href="{% url 'dc-resources' %}"{% if dc_section == 'resources' %} aria-current="page"{% endif %}>Resources &amp; profiles</a>
+  <a href="{% url 'dc-scenario-lab' %}"{% if dc_section == 'scenario-lab' %} aria-current="page"{% endif %}>Scenario lab</a>
+  <a href="{% url 'dc-calibration' %}"{% if dc_section == 'calibration' %} aria-current="page"{% endif %}>Calibration</a>
+  <a href="{% url 'dc-connectors' %}"{% if dc_section == 'connectors' %} aria-current="page"{% endif %}>Connectors</a>
+</nav>

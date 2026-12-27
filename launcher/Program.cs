@@ -321,6 +321,9 @@ namespace DecisionOps.Launcher
             int port = FindFreePort(8780);
             string token = GenerateRandomToken();
             Process proc = null;
+            var procOut = new StringBuilder();
+            var procErr = new StringBuilder();
+            string lastProbe = "none";
 
             try
             {
@@ -334,21 +337,30 @@ namespace DecisionOps.Launcher
                     RedirectStandardOutput = true
                 };
                 proc = Process.Start(psi);
+                proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) { lock (procOut) { procOut.AppendLine(e.Data); } } };
+                proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) { lock (procErr) { procErr.AppendLine(e.Data); } } };
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
 
                 string healthUrl = string.Format("http://127.0.0.1:{0}/healthz/", port);
                 bool responded = false;
                 var sw = Stopwatch.StartNew();
-                while (sw.ElapsedMilliseconds < 35000)
+                while (sw.ElapsedMilliseconds < 60000)
                 {
-                    if (proc.HasExited) { return 3; }
+                    if (proc.HasExited)
+                    {
+                        lastProbe = "server_exited_" + proc.ExitCode;
+                        WriteSelfTestLog(dataDir, lastProbe, procOut.ToString(), procErr.ToString());
+                        return 3;
+                    }
                     try
                     {
                         var req = (HttpWebRequest)WebRequest.Create(healthUrl);
-                        req.Timeout = 8000;
+                        req.Timeout = 12000;
+                        req.Proxy = null;
                         using (var resp = (HttpWebResponse)req.GetResponse())
                         {
+                            lastProbe = "HTTP " + (int)resp.StatusCode;
                             if ((int)resp.StatusCode == 200)
                             {
                                 responded = true;
@@ -360,17 +372,32 @@ namespace DecisionOps.Launcher
                     {
                         var resp = wex.Response as HttpWebResponse;
                         // In a clean CI environment without PostgreSQL, 503 JSON from /healthz/ proves WSGI + Django + 503 guard work.
-                        if (resp != null && (int)resp.StatusCode == 503)
+                        if (resp != null)
                         {
-                            responded = true;
-                            break;
+                            lastProbe = "HTTP " + (int)resp.StatusCode;
+                            if ((int)resp.StatusCode == 503)
+                            {
+                                responded = true;
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            lastProbe = "WebException: " + wex.Status + " " + wex.Message;
                         }
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        lastProbe = ex.GetType().Name + ": " + ex.Message;
+                    }
                     Thread.Sleep(400);
                 }
 
-                if (!responded) { return 4; }
+                if (!responded)
+                {
+                    WriteSelfTestLog(dataDir, lastProbe, procOut.ToString(), procErr.ToString());
+                    return 4;
+                }
 
                 // Verify root page responds cleanly (200, 302 login redirect, or 503 recovery page — never 500).
                 try
@@ -416,6 +443,22 @@ namespace DecisionOps.Launcher
                     try { proc.Kill(); } catch { }
                 }
             }
+        }
+
+        private static void WriteSelfTestLog(string dataDir, string lastProbe, string stdout, string stderr)
+        {
+            try
+            {
+                string logsDir = Path.Combine(dataDir, "logs");
+                Directory.CreateDirectory(logsDir);
+                File.WriteAllText(
+                    Path.Combine(logsDir, "selftest-diagnostic.log"),
+                    "lastProbe=" + lastProbe + Environment.NewLine
+                    + "---STDOUT---" + Environment.NewLine + stdout + Environment.NewLine
+                    + "---STDERR---" + Environment.NewLine + stderr + Environment.NewLine
+                );
+            }
+            catch { }
         }
 
         public static int FindFreePort(int preferred)
@@ -897,8 +940,18 @@ namespace DecisionOps.Launcher
                             serverUp = true;
                             dbOk = false;
                             transient503Count++;
-                            // Retry transient 503 responses briefly in case PostgreSQL is still finishing startup.
-                            if (transient503Count >= 8 || sw.ElapsedMilliseconds >= 18000)
+                            string body = "";
+                            try
+                            {
+                                using (var reader = new StreamReader(resp.GetResponseStream()))
+                                {
+                                    body = reader.ReadToEnd();
+                                }
+                            }
+                            catch { }
+                            bool startingUp = body.IndexOf("\"starting_up\"", StringComparison.OrdinalIgnoreCase) >= 0;
+                            // Allow up to 45s on cold Windows boot while local PG 18.7 starts and recovers WAL.
+                            if ((!startingUp && transient503Count >= 16 && sw.ElapsedMilliseconds >= 15000) || sw.ElapsedMilliseconds >= 45000)
                             {
                                 break;
                             }

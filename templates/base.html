@@ -28,6 +28,7 @@
       {% if user.is_authenticated %}
         <nav class="main-nav" aria-label="Main navigation">
           <a href="{% url 'backlog' %}"{% if request.resolver_match.url_name == 'backlog' %} aria-current="page"{% endif %}>Backlog</a>
+          <a href="{% url 'decision-center' %}"{% if request.resolver_match.url_name in 'decision-center,dc-resources,dc-scenario-lab,dc-calibration,dc-connectors' %} aria-current="page"{% endif %}>Decision Center</a>
           <a href="{% url 'imports' %}"{% if request.resolver_match.url_name in 'imports,import-detail' %} aria-current="page"{% endif %}>Imports</a>
           <a href="{% url 'simulations' %}"{% if request.resolver_match.url_name in 'simulations,simulation-detail,day-planning' %} aria-current="page"{% endif %}>Simulations</a>
           <a href="{% url 'work-queues' %}"{% if request.resolver_match.url_name in 'work-queues,work-queue,replan-queue' %} aria-current="page"{% endif %}>Work queues</a>
