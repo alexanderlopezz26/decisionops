@@ -227,7 +227,8 @@ def _run_server(args) -> int:
         or os.environ.get("DATABASE_URL")
         or os.environ.get("DECISIONOPS_DB_ENGINE") == "sqlite"
     )
-    if has_db_config:
+    has_saved_profile = (layout["root"] / "config" / "postgres-profiles.dpapi").is_file()
+    if has_db_config and has_saved_profile:
         try:
             from django.db import connections
             wait_for_database_ready(
@@ -235,8 +236,8 @@ def _run_server(args) -> int:
                 lambda: connections["default"].ensure_connection(),
                 host=os.environ.get("PGHOST", "127.0.0.1"),
                 port=os.environ.get("PGPORT", "5433"),
-                max_attempts=9,
-                base_delay=0.5,
+                max_attempts=2,
+                base_delay=0.4,
             )
             call_command("migrate", "--noinput", verbosity=0)
             migrations_applied = True
@@ -269,6 +270,26 @@ def _run_server(args) -> int:
         trigger_shutdown,
         on_deferred_migrate=None if (migrations_applied or not has_db_config) else deferred_migrate,
     )
+
+    if has_db_config and has_saved_profile and not migrations_applied:
+        def _background_cold_boot_migrate():
+            from django.db import connections
+            try:
+                wait_for_database_ready(
+                    layout["root"],
+                    lambda: connections["default"].ensure_connection(),
+                    host=os.environ.get("PGHOST", "127.0.0.1"),
+                    port=os.environ.get("PGPORT", "5433"),
+                    max_attempts=8,
+                    base_delay=0.5,
+                )
+                wsgi_app._try_deferred_migrate()
+            except Exception:
+                pass
+            finally:
+                connections.close_all()
+
+        threading.Thread(target=_background_cold_boot_migrate, daemon=True).start()
     server = create_server(
         wsgi_app,
         host="127.0.0.1",
