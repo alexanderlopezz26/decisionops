@@ -2,6 +2,20 @@
 
 All notable changes to **DecisionOps** are documented in this file. Prebuilt Windows x64 portable archives are published under [GitHub Releases](https://github.com/alexanderlopezz26/decisionops/releases).
 
+## Unreleased
+
+### Added
+- **Configurable Operational Planning Model (`0006_operational_planning_models.py`, `operations/profiles.py`)**: added `PlanningProfile` (`itsm-operations`, `field-service`, `backoffice-claims`), `Team`, `Resource`, `WorkItemLog`, `ColumnMappingPreset`, `ConnectorConfig`, `SyncRun`, and backward-compatible operational attributes on `Case`, `WorkQueue`, and `WorkItem`.
+- **Resource- & Skill-Constrained Planning (`operations/resource_planner.py`, `operations/cpsat_adapter.py`, `manage.py benchmark_solvers`)**: enforces hard constraints (skills, shifts, blackouts, capacity, max daily cases, DAG dependencies with cycle detection, optional strict SLA) separately from weighted soft objectives (impact, SLA, load balance, cost, preference), always returning a valid partial schedule plus structured conflict diagnostics and remediation recommendations. Added `exact_bnb`, `heuristic_ls`, and optional Google OR-Tools CP-SAT adapter (documented in `docs/SOLVER_COMPARISON.md`).
+- **Scenario & Simulation Laboratory (`operations/scenario_lab.py`)**: full Baseline vs Scenario comparison with capacity, staffing, shift, duration, burst arrival, deadline, priority, cost, and constraint perturbations; plan stability score; duration sensitivity sweeps; multi-distribution stress testing (`lognormal`, `gamma`, `triangular`, `uniform` + Poisson arrivals); and direct workflow integration from the Day Planning What-If slider (`/simulations/{id}/day-plan/apply-what-if/`).
+- **Chronological Uncertainty Calibration (`operations/calibration.py`, `manage.py calibrate_uncertainty`)**: walk-forward backtesting comparing `lognormal`, `gamma`, `empirical`, `simple_moving_avg`, and `simple_planned` with Pinball P90 loss, 95% Wilson CIs, cohort breakdowns, SLA Brier score, explicit non-guarantee disclaimers, strict separation of `real_operations` vs `dataset_benchmark`, and transparent UCI ServiceNow SLA imputation audit (`docs/UNCERTAINTY_CALIBRATION.md`).
+- **Operational Connectors (`operations/connectors.py`)**: pure-Python `.xlsx`/CSV mapped importer with reusable `ColumnMappingPreset`, generic REST API, HMAC-SHA256 inbound webhook receiver (`/api/v1/connectors/{id}/webhook/`), and ServiceNow / Jira connectors with incremental sync cursors, change detection, idempotency, SSRF/HTTPS validation, and outbound write-back strictly blocked by default.
+- **Enhanced Execution Queue & Decision Center (`/decision-center/`, `operations/planning_views.py`)**: unified 6-stage Decision Center UI (`Overview`, `Resources`, `Scenario Lab`, `Calibration`, `Connectors`), explicit queue approval, operator/resource reassignment, SLA breach reasons, operational comments/incidents (`WorkItemLog`), planned-vs-actual cumulative load analytics, REST endpoints (`/api/v1/resources/`, `/api/v1/resource-plan/`, `/api/v1/scenario-lab/`, `/api/v1/calibration/`), and full ES/EN translations.
+
+### Fixed
+- **Windows PostgreSQL 18.7 Cold-Start Recovery (`operations/cluster.py`, `decisionops_server.py`, `operations/views.py`, `launcher/Program.cs`)**: replaced conflicting `CREATE_NO_WINDOW | DETACHED_PROCESS` flags with `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB` (with fallback), added `pg_isready` readiness checks and stale `postmaster.pid` diagnostics, distinguished `starting_up` in `/healthz/`, extended cold-boot grace window in the tray launcher, and applied deferred WSGI migrations automatically once PostgreSQL recovers.
+- **Recovery Manifest Decimal Support (`recovery_manifest.py`)**: added `Decimal` JSON encoding for new monetary fields.
+
 ## v0.5.1 — 2026-12-26
 
 ### Security

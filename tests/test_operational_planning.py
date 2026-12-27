@@ -54,7 +54,6 @@ from operations.scenario_lab import ScenarioConfig, distribution_stress_test, ru
 from operations.work_queue import (
     add_work_item_log,
     approve_work_queue,
-    publish_resource_plan,
     queue_execution_analytics,
     reassign_work_item,
     update_item,

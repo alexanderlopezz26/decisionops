@@ -1,4 +1,4 @@
-# DecisionOps — Planificación Operativa, Simulación SLA y Auditoría de Ejecución
+# DecisionOps — Planificación Operativa, Optimización con Recursos e Inteligencia de Decisiones
 
 [![DecisionOps CI](https://github.com/alexanderlopezz26/decisionops/actions/workflows/ci.yml/badge.svg)](https://github.com/alexanderlopezz26/decisionops/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/alexanderlopezz26/decisionops)](https://github.com/alexanderlopezz26/decisionops/releases/latest)
@@ -8,7 +8,7 @@
 
 **Idioma / Language:** [Español](README.md) · [English](README.en.md)
 
-**DecisionOps** es una plataforma *local-first* construida con **Django** y **PostgreSQL 18** que ayuda a coordinadores de operaciones a decidir qué casos caben en una jornada con capacidad limitada, simular políticas de priorización (`FIFO`, `weighted` y `sla_aware`), explicar determinísticamente cada inclusión/exclusión (*contrafactuales*), publicar colas de trabajo compartidas y auditar la ejecución real del equipo. Incluye **interfaz bilingüe completa (Español / English)** y distribución portable autocontenida para Windows x64.
+**DecisionOps** es una plataforma *local-first* construida con **Django** y **PostgreSQL 18** que ayuda a coordinadores de operaciones a planificar trabajo real bajo restricciones de capacidad, tiempo, recursos humanos, competencias, turnos, dependencias y compromisos SLA. Permite comparar políticas y optimizadores, simular escenarios de estrés, calibrar incertidumbre con backtesting cronológico, conectar fuentes operativas, aprobar planes, distribuir trabajo y auditar la ejecución real frente a lo planificado. Incluye **interfaz bilingüe completa (Español / English)** y distribución portable autocontenida para Windows x64.
 
 ---
 
@@ -16,12 +16,14 @@
 
 | Módulo | Descripción |
 | --- | --- |
-| **Ingesta CSV auditable** | Importación idempotente (hasta 2 MiB / 10,000 filas) con validación fila a fila y registro detallado de rechazos (`invalid_impact`, etc.). |
-| **Simulación de políticas** | Comparación determinista de `FIFO`, `weighted` y **`sla_aware` v1** (distingue casos rescatables de vencidos), más métricas de volumen, SLA cumplido e impacto. |
-| **Optimización exacta y replanificación** | Selección exacta de jornada (mochila 0/1) y replanificación multi-ventana mediante **Branch-and-Bound** (**0.24 ms p95** en 12 casos × 4 ventanas vs. 96.58 ms por fuerza bruta). |
-| **Explicabilidad y análisis de riesgo** | Contrafactuales deterministas por caso excluido, sensibilidad de capacidad (`-20 %` a `+20 %`) y prueba de estrés **Monte Carlo LogNormal** calibrada con tiempos reales históricos. |
-| **Cola compartida y trazabilidad** | Publicación transaccional por día (con bloqueos en PostgreSQL), toma/devolución/aplazamiento/cierre de `WorkItem`, y respaldo verificado mediante `recovery_manifest`. |
-| **Portable Windows x64 (ES / EN)** | Paquete `DecisionOps-Portable-Windows-x64.zip` con CPython 3.15.2 embebido y lanzador nativo de bandeja (`DecisionOps.exe` + WebView2). |
+| **Modelo configurable y perfiles** | Perfiles de dominio (`itsm-operations`, `field-service`, `backoffice-claims`), equipos (`Team`), recursos humanos (`Resource` con turno, capacidad, carga máxima, habilidades, coste/hora y disponibilidad) y casos enriquecidos (`work_type`, `priority`, `sla_target_minutes`, `cost`, `required_skills`, `dependencies`, `constraints`, `custom_fields`). |
+| **Planificación con recursos y conflictos** | Motor determinista que separa **restricciones duras** (habilidades, turnos, bloqueos, capacidad, dependencias DAG con detección de ciclos, SLA estricto opcional) de **preferencias blandas ponderadas** (impacto, SLA, balance de carga, coste y preferencia). Siempre genera un plan parcial válido (`hard_violations = 0`) con diagnóstico exacto de conflictos y recomendaciones. |
+| **Comparación de políticas y optimizadores** | Conserva `FIFO`, `weighted`, `sla_aware` v1, mochila 0/1 exacta y replanificación multi-ventana **Branch-and-Bound** (**0.24 ms p95** en 12×4), y añade `exact_bnb`, `heuristic_ls` y adaptador opcional **Google OR-Tools CP-SAT** (`operations/cpsat_adapter.py`). |
+| **Laboratorio de escenarios y What-If** | Simulación de ausencias de personal, cambios de turno, variación de duración, ráfagas de tareas, plazos, costes y restricciones; comparación Base vs Escenario con estabilidad del plan, pruebas de estrés (`lognormal`, `gamma`, `triangular`, `uniform` + llegadas Poisson) y botón directo desde el slider What-If para guardar y publicar. |
+| **Calibración de incertidumbre y backtesting** | Evaluación cronológica *walk-forward* sin fuga futura (`lognormal`, `gamma`, `empirical`, `simple_moving_avg`, `simple_planned`) con Pinball P90, cobertura e IC 95 % de Wilson, Brier SLA y separación estricta entre `real_operations` y `dataset_benchmark`. |
+| **Conectores operativos** | Importación **CSV y Excel (`.xlsx`)** con mapeo reutilizable (`ColumnMappingPreset`) y vista previa en simulación; conectores **REST API**, **Webhooks HMAC-SHA256**, **ServiceNow** y **Jira** con cursor incremental, detección de cambios, idempotencia, `SyncRun` y bloqueo estricto de escrituras externas por defecto. |
+| **Gestión operativa y Centro de Decisiones** | Flujo integrado en `/decision-center/` (importar → recursos → comparar solvers → escenarios → aprobar y publicar → medir ejecución) con aprobación de colas, reasignación de operador/recurso, comentarios e incidencias (`WorkItemLog`), motivos de incumplimiento (`breach_reason`) y carga acumulada planificada vs real. |
+| **Portable Windows x64 y arranque PG 18.7** | Paquete `DecisionOps-Portable-Windows-x64.zip` con CPython 3.15.2 embebido, lanzador nativo (`DecisionOps.exe` + WebView2) y recuperación robusta de arranque en frío de PostgreSQL 18.7 (`CREATE_NEW_PROCESS_GROUP` + `CREATE_BREAKAWAY_FROM_JOB`, `pg_isready` y migraciones diferidas). |
 
 ---
 
@@ -29,29 +31,37 @@
 
 ```mermaid
 flowchart LR
-    Launcher["Windows Tray Launcher\n(DecisionOps.exe + WebView2)"] --> Django["Django Web UI & /api/v1/\n(ES/EN + CSRF + CSP)"]
+    Launcher["Windows Tray Launcher\n(DecisionOps.exe + WebView2)"] --> Django["Django Web UI, Decision Center & /api/v1/\n(ES/EN + CSRF + CSP)"]
     Browser["Browser / App Window"] <--> Django
-    Django --> Engine["Scheduling & Optimization\ndecision.py · day_planning.py · multi_window.py"]
-    Django --> Analytics["Explainability & Risk\nanalytics.py (Counterfactuals + Monte Carlo)"]
-    Django --> Queue["Execution & Audit\ningestion.py · work_queue.py · replanning.py"]
-    Engine & Analytics & Queue <--> PG[("PostgreSQL 18\nTransactions, Locks & Audit")]
+    Django --> Engine["Optimization & Resource Planning\ndecision.py · day_planning.py · multi_window.py · resource_planner.py"]
+    Django --> Lab["Scenarios, Explainability & Calibration\nanalytics.py · scenario_lab.py · calibration.py"]
+    Django --> Ops["Connectors, Execution Queue & Audit\ningestion.py · connectors.py · work_queue.py · replanning.py"]
+    Engine & Lab & Ops <--> PG[("PostgreSQL 18.7+\nTransactions, Locks & Audit")]
 ```
 
-Consulta la arquitectura detallada en [ARCHITECTURE.md](ARCHITECTURE.md) *(en inglés)*, el mapa navegable offline en [architecture-map.html](architecture-map.html), el benchmark multi-ventana en [docs/MULTI_WINDOW_BENCHMARK.md](docs/MULTI_WINDOW_BENCHMARK.md) *(en inglés)*, el manifiesto de datasets en [docs/DATASETS.md](docs/DATASETS.md) *(en inglés)* y las características técnicas en [docs/PRODUCT_RESEARCH_AND_FEATURES.md](docs/PRODUCT_RESEARCH_AND_FEATURES.md) *(en inglés)*.
+Consulta la documentación técnica detallada:
+- [ARCHITECTURE.md](ARCHITECTURE.md) *(en inglés)* y mapa offline [architecture-map.html](architecture-map.html)
+- Comparación de políticas y solvers (incluyendo análisis de OR-Tools CP-SAT): [docs/SOLVER_COMPARISON.md](docs/SOLVER_COMPARISON.md) *(en inglés)*
+- Calibración de incertidumbre, backtesting y supuestos SLA: [docs/UNCERTAINTY_CALIBRATION.md](docs/UNCERTAINTY_CALIBRATION.md) *(en inglés)*
+- Benchmark multi-ventana: [docs/MULTI_WINDOW_BENCHMARK.md](docs/MULTI_WINDOW_BENCHMARK.md) *(en inglés)*
+- Manifiesto de datasets y resultados UCI ServiceNow: [docs/DATASETS.md](docs/DATASETS.md) *(en inglés)*
+- Investigación de producto y capacidades: [docs/PRODUCT_RESEARCH_AND_FEATURES.md](docs/PRODUCT_RESEARCH_AND_FEATURES.md) *(en inglés)*
 
 ---
 
 ## Resultados empíricos verificados
 
-Validado sobre escenarios sintéticos reproducibles y sobre **24,918 incidentes reales de ServiceNow** (UCI #498, CC BY 4.0):
+Validado sobre escenarios sintéticos reproducibles, benchmarks multi-recurso (`manage.py benchmark_solvers --seed 42`) y **24,918 incidentes reales de ServiceNow** (UCI #498, CC BY 4.0):
 
-| Benchmark | Política `weighted` | Política `sla_aware` v1 | Mejora |
-| --- | ---: | ---: | ---: |
-| **Sintético `normal` (seed 7)** — SLA cumplido | 4.12 % | **22.00 %** | **5.3×** |
-| **Sintético `long_cases` (seed 7)** — SLA cumplido | 0.00 % | **26.83 %** | **+26.8 pp** |
-| **UCI ServiceNow real (752 abiertos)** — SLA cumplido | 1.90 % | **20.00 %** | **18× casos a tiempo** |
-| **UCI ServiceNow real** — Impacto total | 4,070 | **5,445** | **+33.8 %** |
-| **Replanificación multi-ventana (p95)** | 96.58 ms (8×3 fuerza bruta) | **0.24 ms (12×4 Branch-and-Bound)** | **100 % óptimo exacto** |
+| Benchmark | Referencia | Resultado medido | Nota metodológica |
+| --- | ---: | ---: | --- |
+| **Sintético `normal` (seed 7)** — SLA cumplido | 4.12 % (`weighted`) | **22.00 %** (`sla_aware` v1) | +17.9 pp en 1,000 casos sintéticos |
+| **Sintético `long_cases` (seed 7)** — SLA cumplido | 0.00 % (`weighted`) | **26.83 %** (`sla_aware` v1) | +26.8 pp bajo esfuerzos largos |
+| **UCI ServiceNow (752 abiertos)** — SLA cumplido | 1 / 53 (1.9 %, `weighted`) | **18 / 90 (20.0 %, `sla_aware`)** | Ratio 18× (`1 → 18`) sensible a denominador pequeño y 100 % SLA imputado por prioridades ITIL; **no es una promesa comercial general** |
+| **UCI ServiceNow** — Impacto total | 4,070 (`weighted`) | **5,445** (`sla_aware` v1) | +33.8 % en el mismo horizonte de 10 días × 480 min |
+| **Multi-recurso `large_200x12` (seed 42)** | 58 a tiempo (`fifo`) | **89 a tiempo** (`heuristic_ls`, 308 ms) | +53 % en SLA cumplido, 0 violaciones duras, 100 % reproducible |
+| **Replanificación multi-ventana (p95)** | 96.58 ms (8×3 fuerza bruta) | **0.24 ms** (12×4 Branch-and-Bound) | 100 % óptimo exacto verificado contra oráculo |
+| **Backtesting cronológico UCI (970 casos)** | 31.74 Pinball P90 (`simple_planned`) | **12.12–13.10** (`empirical`/`gamma`/`lognormal`) | Reducción de 58.7–61.8 % en pérdida Pinball P90; cobertura empírica 79–84 % (no garantía) |
 
 ---
 
@@ -59,7 +69,7 @@ Validado sobre escenarios sintéticos reproducibles y sobre **24,918 incidentes 
 
 1. Descarga **`DecisionOps-Portable-Windows-x64.zip`** y su archivo `.sha256` desde [GitHub Releases](https://github.com/alexanderlopezz26/decisionops/releases/latest).
 2. Extrae la carpeta completa y ejecuta **`DecisionOps.exe`**.
-3. Configura tu conexión local o remota de PostgreSQL 18 desde el asistente inicial (credenciales cifradas por usuario con DPAPI).
+3. Configura tu conexión local o remota de PostgreSQL 18.7+ desde el asistente inicial (credenciales cifradas por usuario con DPAPI).
 
 ---
 
@@ -76,34 +86,41 @@ py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-Para generar un lote de demostración y probar la suite offline en SQLite:
+Comandos reproducibles de verificación y benchmarks:
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py generate_cases data/demo-cases.csv --seed 7
 .\scripts\verify.ps1 -OfflineTests
+.\.venv\Scripts\python.exe manage.py benchmark_solvers --settings=config.test_sqlite
+.\.venv\Scripts\python.exe manage.py calibrate_uncertainty --dataset --settings=config.test_sqlite
+.\.venv\Scripts\python.exe manage.py evaluate_real_dataset --settings=config.test_sqlite
 ```
 
 ---
 
 ## API REST (`/api/v1/`)
 
-Autenticada con sesión Django y `X-CSRFToken` en escrituras (listas paginadas de 25 elementos):
+Autenticada con sesión Django y `X-CSRFToken` en escrituras (o firma `X-DecisionOps-Signature` HMAC-SHA256 en webhooks entrantes):
 
 | Método | Ruta | Propósito |
 | --- | --- | --- |
-| `GET` | `/api/v1/cases/` y `/api/v1/cases/{id}/` | Backlog y detalle (filtros `status`, `category`, `due_before`) |
+| `GET` | `/api/v1/cases/` y `/api/v1/cases/{id}/` | Backlog y detalle (`status`, `category`, `due_before`) |
 | `GET`, `POST` | `/api/v1/imports/` y `/api/v1/imports/{id}/` | Historial, subida CSV idempotente y rechazos paginados |
 | `GET`, `POST` | `/api/v1/simulations/` y `/api/v1/simulations/{id}/` | Comparaciones de políticas, métricas y versiones |
 | `GET` | `/api/v1/simulations/{id}/results/` y `/export/` | Rankings y descarga CSV (`?policy=fifo`, `weighted`, `sla_aware`) |
-| `GET` | `/api/v1/simulations/{id}/day-plan/` | Plan diario óptimo, explicabilidad, sensibilidad y riesgo |
-| `GET`, `POST` | `/api/v1/ui-preferences/` | Preferencias locales de idioma (ES/EN) y tema |
+| `GET` | `/api/v1/simulations/{id}/day-plan/` y `/what-if/` | Plan diario óptimo, contrafactuales, sensibilidad, riesgo y What-If en vivo |
+| `GET`, `POST` | `/api/v1/resources/` | Gestión de recursos humanos, turnos, habilidades y costes |
+| `POST` | `/api/v1/resource-plan/` | Planificación multi-recurso con restricciones duras/blandas y diagnóstico de conflictos |
+| `POST` | `/api/v1/scenario-lab/` | Comparación Base vs Escenario, estabilidad y prueba de estrés estocástica |
+| `GET` | `/api/v1/calibration/` | Backtesting cronológico de operaciones reales (`data_source=real_operations`) |
+| `POST` | `/api/v1/connectors/{id}/webhook/` | Recepción idempotente de webhooks verificados con HMAC-SHA256 |
+| `GET`, `POST` | `/api/v1/ui-preferences/` | Preferencias persistidas de idioma (ES/EN) y tema |
 
 ---
 
 ## Pruebas, respaldo y CI
 
-- **CI (`.github/workflows/ci.yml`)**: ejecuta **Ruff**, `pip check`, compilación Python, parseo PowerShell, chequeos/migraciones sobre **PostgreSQL 18**, suite `pytest` con **cobertura ≥ 80 %** (incluyendo pruebas de concurrencia), benchmark determinista de políticas y smoke test del paquete portable Windows x64.
+- **CI (`.github/workflows/ci.yml`)**: ejecuta **Ruff**, **Bandit SAST (`-lll -q`)**, `pip check`, compilación Python, parseo PowerShell, chequeos/migraciones sobre **PostgreSQL 18**, suite completa `pytest` con **cobertura ≥ 80 %** (incluyendo pruebas de concurrencia), benchmark determinista de políticas y smoke test del paquete portable Windows x64.
 - **Respaldo verificado**: utiliza `pg_dump --format=custom` junto con `manage.py recovery_manifest` para confirmar conteos y digests de tablas antes y después de restaurar.
-- **Despliegue web / Docker con HTTPS**: detrás de un proxy TLS (Render, AWS ALB, Nginx o Cloudflare), configura `DECISIONOPS_HTTPS_ONLY=1`, `DECISIONOPS_ALLOWED_HOSTS=<tu-dominio>` y `DATABASE_URL=postgresql://...` (soporta `${PORT:-8000}`; mantiene `0` por defecto en local). Incluye `manage.py bootstrap_web --seed-sample`, slider What-If en vivo (`/api/v1/simulations/{id}/day-plan/what-if/`), plantilla CSV (`/imports/template/`), Bandit SAST en CI y `.github/workflows/deploy-web.yml`.
+- **Despliegue web / Docker con HTTPS**: detrás de un proxy TLS (Render, AWS ALB, Nginx o Cloudflare), configura `DECISIONOPS_HTTPS_ONLY=1`, `DECISIONOPS_ALLOWED_HOSTS=<tu-dominio>` y `DATABASE_URL=postgresql://...` (soporta `${PORT:-8000}`; mantiene `0` por defecto en local).
 
 Consulta [CHANGELOG.md](CHANGELOG.md) *(en inglés)* y [SECURITY.md](SECURITY.md) *(en inglés)*. Licencia [MIT](LICENSE).

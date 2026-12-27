@@ -39,7 +39,6 @@ from .models import (
     SimulationComparison,
     SyncRun,
     Team,
-    WorkItem,
     WorkQueue,
 )
 from .planning_forms import ConnectorForm, MappedImportForm, ResourceForm, ScenarioLabForm, TeamForm

@@ -859,8 +859,8 @@ button:active:not(:disabled), .button:active:not(:disabled) { transform: scale(0
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
-    mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 92%, transparent 100%);
     padding-right: 0.9rem;
   }
   .main-nav::-webkit-scrollbar { display: none; }
@@ -971,4 +971,8 @@ h3 {
   margin: 1.1rem 0 0.6rem;
   font-size: 0.98rem;
   font-weight: 700;
+}
+.panel form + .table-wrap,
+.panel .fields + .table-wrap {
+  margin-top: 0.9rem;
 }
