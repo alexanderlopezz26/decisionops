@@ -137,8 +137,11 @@ def test_control_middleware_runs_deferred_migrations_once():
         return True
 
     mw = decisionops_server._ControlMiddleware(app, "tok", lambda: None, on_deferred_migrate=fake_migrate)
+    # /healthz/ must never block on deferred migrations
+    mw({"PATH_INFO": "/healthz/", "REQUEST_METHOD": "GET", "REMOTE_ADDR": "127.0.0.1"}, lambda *a: None)
+    assert calls == []
     for _ in range(2):
-        mw({"PATH_INFO": "/healthz/", "REQUEST_METHOD": "GET", "REMOTE_ADDR": "127.0.0.1"}, lambda *a: None)
+        mw({"PATH_INFO": "/", "REQUEST_METHOD": "GET", "REMOTE_ADDR": "127.0.0.1"}, lambda *a: None)
     assert calls == ["migrate"]
 
 

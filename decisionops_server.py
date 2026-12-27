@@ -142,7 +142,7 @@ class _ControlMiddleware:
                 start_response("400 Bad Request", [("Content-Type", "application/json")])
                 return [body]
 
-        if not self._migrated:
+        if not self._migrated and path != "/healthz/":
             self._try_deferred_migrate()
 
         return self.app(environ, start_response)
@@ -222,9 +222,9 @@ def _run_server(args) -> int:
     django.setup()
 
     migrations_applied = False
+    has_db_config = bool(os.environ.get("PGPASSWORD"))
     try:
         from django.db import connections
-        has_db_config = bool(os.environ.get("PGPASSWORD"))
         wait_for_database_ready(
             layout["root"],
             lambda: connections["default"].ensure_connection(),
@@ -262,7 +262,7 @@ def _run_server(args) -> int:
         django_app,
         control_token,
         trigger_shutdown,
-        on_deferred_migrate=None if migrations_applied else deferred_migrate,
+        on_deferred_migrate=None if (migrations_applied or not has_db_config) else deferred_migrate,
     )
     server = create_server(
         wsgi_app,
