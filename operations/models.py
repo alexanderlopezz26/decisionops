@@ -22,6 +22,9 @@ class PlanningProfile(models.Model):
     class Meta:
         ordering = ["-is_default", "name"]
 
+    def __str__(self) -> str:
+        return self.name
+
 
 class Team(models.Model):
     code = models.CharField(max_length=40, unique=True)
@@ -33,6 +36,9 @@ class Team(models.Model):
 
     class Meta:
         ordering = ["name"]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.code})"
 
 
 class Resource(models.Model):
@@ -68,6 +74,9 @@ class Resource(models.Model):
             models.CheckConstraint(condition=models.Q(max_load_pct__gte=1, max_load_pct__lte=100), name="resource_valid_max_load"),
             models.CheckConstraint(condition=models.Q(hourly_cost__gte=0), name="resource_non_negative_cost"),
         ]
+
+    def __str__(self) -> str:
+        return f"{self.code} — {self.name}"
 
 
 class ImportBatch(models.Model):
@@ -300,6 +309,9 @@ class ColumnMappingPreset(models.Model):
     class Meta:
         ordering = ["name"]
 
+    def __str__(self) -> str:
+        return self.name
+
 
 class ConnectorConfig(models.Model):
     class ConnectorType(models.TextChoices):
@@ -341,6 +353,9 @@ class ConnectorConfig(models.Model):
     class Meta:
         ordering = ["name"]
 
+    def __str__(self) -> str:
+        return self.name
+
 
 class SyncRun(models.Model):
     class Mode(models.TextChoices):
@@ -374,3 +389,20 @@ class SyncRun(models.Model):
     class Meta:
         ordering = ["-started_at", "-pk"]
         indexes = [models.Index(fields=["connector", "-started_at"], name="syncrun_conn_started_idx")]
+
+
+class SavedScenario(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="saved_scenarios"
+    )
+    config = models.JSONField(default=dict)
+    summary_metrics = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+
+    def __str__(self) -> str:
+        return self.name

@@ -22,7 +22,10 @@
 <section class="panel">
   <div class="heading">
     <h2>Execution</h2>
-    <a class="button button-ghost" href="{% url 'replan-queue' queue.pk %}">Preview replanning</a>
+    <div class="actions">
+      <a class="button button-ghost" href="{% url 'work-queue-export' queue.pk %}">Export execution CSV</a>
+      <a class="button button-ghost" href="{% url 'replan-queue' queue.pk %}">Preview replanning</a>
+    </div>
   </div>
   <ul class="queue-summary">
     <li><strong>{{ summary.completed }} / {{ summary.total }}</strong> completed</li>
@@ -33,6 +36,7 @@
     <li><strong>{{ summary.actual }} min</strong> logged for completed cases</li>
     {% if summary.completed %}<li><strong>{{ summary.effort_delta|stringformat:"+d" }} min</strong> logged versus planned</li>{% endif %}
     {% if analytics %}
+      <li><strong>{% if analytics.mean_resolution_minutes is not None %}{{ analytics.mean_resolution_minutes }} min{% else %}—{% endif %}</strong> Mean resolution time</li>
       <li><strong>{{ analytics.plan_stability_pct }}%</strong> Plan stability</li>
       <li><strong>{{ analytics.reassignments }}</strong> Reassignments</li>
       <li><strong>{{ analytics.incident_count }}</strong> Logged incidents</li>

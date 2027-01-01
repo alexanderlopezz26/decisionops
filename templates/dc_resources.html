@@ -54,7 +54,10 @@
             <td>{{ r.hourly_cost }}</td>
             <td><span class="badge {% if r.is_active %}badge-ok{% else %}badge-warn{% endif %}">{% if r.is_active %}Active{% else %}Disabled{% endif %}</span></td>
             <td>
-              <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle_resource"><input type="hidden" name="resource_id" value="{{ r.pk }}"><button type="submit" class="ghost">{% if r.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+              <div class="actions">
+                <a class="button button-ghost" href="{% url 'dc-resource-edit' r.pk %}">Edit</a>
+                <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle_resource"><input type="hidden" name="resource_id" value="{{ r.pk }}"><button type="submit" class="ghost">{% if r.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>
+              </div>
             </td>
           </tr>
         {% empty %}
@@ -73,5 +76,16 @@
 <section class="panel">
   <h2>Add team</h2>
   <form class="fields" method="post">{% csrf_token %}<input type="hidden" name="action" value="create_team">{{ team_form.as_p }}<button type="submit">Create team</button></form>
+</section>
+
+<section class="panel">
+  <h2>Create custom planning profile</h2>
+  <p class="lead">Define which operational fields, SLA defaults, and custom attributes are relevant for a specific workflow.</p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="create_profile">
+    <div class="fields">{{ profile_form.as_p }}</div>
+    <button type="submit">Create planning profile</button>
+  </form>
 </section>
 {% endblock %}

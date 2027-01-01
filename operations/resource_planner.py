@@ -10,7 +10,7 @@ Differentiates explicitly between:
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from math import sqrt
@@ -1041,4 +1041,206 @@ def compare_resource_solvers(
         "strict_sla": strict_sla,
         "rows": rows,
         "plans": plans,
+    }
+
+
+def generate_conflict_alternatives(
+    tasks: list[TaskSpec],
+    resources: list[ResourceSpec],
+    base_result: ResourcePlanResult,
+    *,
+    as_of: datetime,
+    soft_weights: SoftWeights | None = None,
+) -> list[dict]:
+    """Compute explicitly labeled hypothetical alternatives without relaxing the primary plan."""
+    if base_result.feasible_all or not base_result.conflicts:
+        return []
+
+    weights = soft_weights or SoftWeights()
+    codes = {c.code for c in base_result.conflicts}
+    base_sched = base_result.metrics["scheduled"]
+    base_impact = base_result.metrics["total_impact"]
+    base_cost = base_result.metrics["total_cost"]
+    alternatives: list[dict] = []
+
+    if base_result.strict_sla:
+        alt = plan_with_resources(
+            tasks,
+            resources,
+            as_of=as_of,
+            solver=base_result.solver,
+            strict_sla=False,
+            soft_weights=weights,
+            allow_fallback=True,
+        )
+        if alt.metrics["scheduled"] > base_sched:
+            alternatives.append({
+                "key": "soft_sla",
+                "label": "Soft SLA preference mode",
+                "change_applied": "Switch SLA deadlines from hard cutoff to weighted soft preference (late completions flagged explicitly).",
+                "scheduled": alt.metrics["scheduled"],
+                "scheduled_delta": alt.metrics["scheduled"] - base_sched,
+                "unassigned": alt.metrics["unassigned"],
+                "on_time": alt.metrics["on_time"],
+                "late": alt.metrics["late"],
+                "impact_delta": alt.metrics["total_impact"] - base_impact,
+                "cost_delta": round(alt.metrics["total_cost"] - base_cost, 2),
+                "feasible_all": alt.feasible_all,
+            })
+
+    if codes & {"capacity_exhausted", "shift_or_window_mismatch"}:
+        extra_min = min(
+            240,
+            max(60, sum(c.effort for c in base_result.conflicts if c.code in {"capacity_exhausted", "shift_or_window_mismatch"})),
+        )
+        expanded_resources = [
+            replace(
+                r,
+                daily_capacity_minutes=min(1440, r.daily_capacity_minutes + extra_min),
+                shift_end_minute=min(1440, r.shift_end_minute + extra_min),
+            )
+            for r in resources
+        ]
+        alt = plan_with_resources(
+            tasks,
+            expanded_resources,
+            as_of=as_of,
+            solver=base_result.solver,
+            strict_sla=base_result.strict_sla,
+            soft_weights=weights,
+            allow_fallback=True,
+        )
+        if alt.metrics["scheduled"] > base_sched:
+            alternatives.append({
+                "key": "overtime_capacity",
+                "label": f"Add +{extra_min} min overtime shift",
+                "change_applied": f"Extend active resource shifts and capacity by +{extra_min} min while keeping all skill and dependency rules strict.",
+                "scheduled": alt.metrics["scheduled"],
+                "scheduled_delta": alt.metrics["scheduled"] - base_sched,
+                "unassigned": alt.metrics["unassigned"],
+                "on_time": alt.metrics["on_time"],
+                "late": alt.metrics["late"],
+                "impact_delta": alt.metrics["total_impact"] - base_impact,
+                "cost_delta": round(alt.metrics["total_cost"] - base_cost, 2),
+                "feasible_all": alt.feasible_all,
+            })
+
+    if "no_matching_skills" in codes and resources:
+        active_skills = {s for r in resources if r.is_active and r.available for s in r.skills}
+        missing_skills: set[str] = set()
+        task_map = {t.external_id: t for t in tasks}
+        for c in base_result.conflicts:
+            if c.code == "no_matching_skills" and c.external_id in task_map:
+                missing_skills.update(set(task_map[c.external_id].required_skills) - active_skills)
+        if missing_skills:
+            # Cross-train the least-loaded active resource in the hypothetical proposal.
+            util_order = sorted(base_result.per_resource, key=lambda r: (r["utilization_pct"], r["code"]))
+            target_code = util_order[0]["code"] if util_order else resources[0].code
+            cross_trained = [
+                replace(r, skills=tuple(sorted(set(r.skills) | missing_skills))) if r.code == target_code else r
+                for r in resources
+            ]
+            alt = plan_with_resources(
+                tasks,
+                cross_trained,
+                as_of=as_of,
+                solver=base_result.solver,
+                strict_sla=base_result.strict_sla,
+                soft_weights=weights,
+                allow_fallback=True,
+            )
+            if alt.metrics["scheduled"] > base_sched:
+                skill_list = ", ".join(sorted(missing_skills))
+                alternatives.append({
+                    "key": "cross_train_skill",
+                    "label": f"Cross-train {target_code} ({skill_list})",
+                    "change_applied": f"Grant skill(s) [{skill_list}] to {target_code} without relaxing capacity or dependency rules.",
+                    "scheduled": alt.metrics["scheduled"],
+                    "scheduled_delta": alt.metrics["scheduled"] - base_sched,
+                    "unassigned": alt.metrics["unassigned"],
+                    "on_time": alt.metrics["on_time"],
+                    "late": alt.metrics["late"],
+                    "impact_delta": alt.metrics["total_impact"] - base_impact,
+                    "cost_delta": round(alt.metrics["total_cost"] - base_cost, 2),
+                    "feasible_all": alt.feasible_all,
+                })
+
+    return alternatives[:3]
+
+
+def build_resource_timeline(plan: ResourcePlanResult, resources: list[ResourceSpec]) -> dict:
+    """Build normalized per-resource visual timeline bars for shift, blackouts, and scheduled tasks."""
+    res_map = {r.code: r for r in resources}
+    active_specs = [res_map[row["code"]] for row in plan.per_resource if row["code"] in res_map]
+    if not active_specs:
+        return {"min_minute": 0, "max_minute": 480, "span_minutes": 480, "rows": []}
+
+    min_m = min(r.shift_start_minute for r in active_specs)
+    max_m = max(r.shift_end_minute for r in active_specs)
+    span = max(60, max_m - min_m)
+
+    by_res: dict[str, list[ScheduledAssignment]] = {r.code: [] for r in active_specs}
+    for a in plan.assignments:
+        if a.resource_code in by_res:
+            by_res[a.resource_code].append(a)
+
+    rows = []
+    for row in plan.per_resource:
+        spec = res_map.get(row["code"])
+        if spec is None:
+            continue
+        items = sorted(by_res.get(spec.code, []), key=lambda a: a.start_minute)
+        blocks = []
+        for a in items:
+            left = round(100.0 * (a.start_minute - min_m) / span, 2)
+            width = round(max(2.0, 100.0 * (a.end_minute - a.start_minute) / span), 2)
+            svg_x = int(round(1000.0 * (a.start_minute - min_m) / span))
+            svg_w = max(14, int(round(1000.0 * (a.end_minute - a.start_minute) / span)))
+            blocks.append({
+                "external_id": a.task.external_id,
+                "category": a.task.category,
+                "start_minute": a.start_minute,
+                "end_minute": a.end_minute,
+                "effort": a.task.effort,
+                "impact": a.task.impact,
+                "on_time": a.on_time,
+                "sla_margin_minutes": a.sla_margin_minutes,
+                "left_pct": left,
+                "width_pct": min(100.0 - left, width),
+                "svg_x": max(0, min(986, svg_x)),
+                "svg_w": min(1000 - max(0, svg_x), svg_w),
+                "reason": a.reason,
+            })
+        blackouts = []
+        for b_start, b_end in spec.unavailable_windows:
+            clamped_s = max(min_m, b_start)
+            clamped_e = min(max_m, b_end)
+            if clamped_e > clamped_s:
+                left = round(100.0 * (clamped_s - min_m) / span, 2)
+                width = round(max(1.5, 100.0 * (clamped_e - clamped_s) / span), 2)
+                svg_x = int(round(1000.0 * (clamped_s - min_m) / span))
+                svg_w = max(10, int(round(1000.0 * (clamped_e - clamped_s) / span)))
+                blackouts.append({
+                    "start_minute": clamped_s,
+                    "end_minute": clamped_e,
+                    "left_pct": left,
+                    "width_pct": width,
+                    "svg_x": max(0, min(990, svg_x)),
+                    "svg_w": min(1000 - max(0, svg_x), svg_w),
+                })
+        rows.append({
+            "code": spec.code,
+            "name": spec.name,
+            "shift": spec.shift_name,
+            "shift_start": spec.shift_start_minute,
+            "shift_end": spec.shift_end_minute,
+            "utilization_pct": row["utilization_pct"],
+            "blocks": blocks,
+            "blackouts": blackouts,
+        })
+    return {
+        "min_minute": min_m,
+        "max_minute": max_m,
+        "span_minutes": span,
+        "rows": rows,
     }

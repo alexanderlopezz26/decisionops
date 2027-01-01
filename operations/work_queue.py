@@ -423,6 +423,17 @@ def queue_execution_analytics(queue) -> dict:
     if queue.plan_snapshot and isinstance(queue.plan_snapshot.get("metrics"), dict):
         planned_sla_pct = queue.plan_snapshot["metrics"].get("sla_met_pct")
     actual_sla_pct = round(100.0 * len(on_time) / len(completed), 1) if completed else None
+    resolution_samples = []
+    wait_samples = []
+    for item in completed:
+        if item.actual_minutes:
+            resolution_samples.append(float(item.actual_minutes))
+        elif item.completed_at and item.started_at:
+            resolution_samples.append(max(1.0, (item.completed_at - item.started_at).total_seconds() / 60.0))
+        if item.started_at and item.case.created_at and item.started_at >= item.case.created_at:
+            wait_samples.append((item.started_at - item.case.created_at).total_seconds() / 60.0)
+    mean_resolution = round(sum(resolution_samples) / len(resolution_samples), 1) if resolution_samples else None
+    mean_wait = round(sum(wait_samples) / len(wait_samples), 1) if wait_samples else None
 
     return {
         "total_items": total,
@@ -433,6 +444,8 @@ def queue_execution_analytics(queue) -> dict:
         "completion_rate_pct": round(100.0 * len(completed) / total, 1) if total else 0.0,
         "planned_sla_pct": planned_sla_pct,
         "actual_sla_pct": actual_sla_pct,
+        "mean_resolution_minutes": mean_resolution,
+        "mean_wait_minutes": mean_wait,
         "planned_total_minutes": planned_total_min,
         "planned_completed_minutes": planned_completed_min,
         "actual_completed_minutes": actual_completed_min,
@@ -444,4 +457,30 @@ def queue_execution_analytics(queue) -> dict:
         "plan_stability_pct": plan_stability_pct,
         "breach_reasons": breach_reasons,
         "cumulative_load": sorted(cumulative_load.values(), key=lambda r: (-r["planned_minutes"], r["owner"])),
+    }
+
+
+def workspace_execution_kpis() -> dict:
+    """Aggregate operational execution KPIs across all published work queues."""
+    items = list(WorkItem.objects.select_related("case").all())
+    total = len(items)
+    completed = [i for i in items if i.status == WorkItem.Status.COMPLETED]
+    deferred = [i for i in items if i.status == WorkItem.Status.DEFERRED]
+    on_time = [i for i in completed if i.completed_at and i.completed_at <= i.planned_due_at]
+    planned_comp = sum(i.planned_minutes for i in completed)
+    actual_comp = sum(i.actual_minutes or 0 for i in completed)
+    reassignments = sum(i.reassignment_count for i in items)
+    incidents = WorkItemLog.objects.filter(entry_type=WorkItemLog.EntryType.INCIDENT).count()
+    res_samples = [float(i.actual_minutes) for i in completed if i.actual_minutes]
+    return {
+        "open_backlog": Case.objects.filter(status=Case.Status.OPEN).count(),
+        "total_queues": WorkQueue.objects.count(),
+        "total_items": total,
+        "completed_items": len(completed),
+        "sla_met_pct": round(100.0 * len(on_time) / len(completed), 1) if completed else None,
+        "mean_resolution_minutes": round(sum(res_samples) / len(res_samples), 1) if res_samples else None,
+        "effort_variance_pct": round(100.0 * (actual_comp - planned_comp) / planned_comp, 1) if planned_comp else 0.0,
+        "incident_count": incidents,
+        "reassignments": reassignments,
+        "plan_stability_pct": round(max(0.0, 100.0 * (1.0 - (len(deferred) + reassignments) / max(1, total))), 1) if total else 100.0,
     }

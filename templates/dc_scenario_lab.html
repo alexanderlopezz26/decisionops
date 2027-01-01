@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Scenario Lab — DecisionOps{% endblock %}
 {% block content %}
 <div class="heading">
@@ -19,26 +20,106 @@
   </section>
 {% else %}
   <section class="panel">
-    <h2>Scenario parameters</h2>
-    <form method="post">
+    <div class="heading">
+      <h2>Scenario parameters</h2>
+      <div class="actions preset-bar" role="group" aria-label="Quick scenario presets">
+        <button type="button" class="ghost preset-btn" data-scenario-preset="absence">Specialist absent</button>
+        <button type="button" class="ghost preset-btn" data-scenario-preset="overrun">Duration +25%</button>
+        <button type="button" class="ghost preset-btn" data-scenario-preset="burst">Incident burst (+5)</button>
+        <button type="button" class="ghost preset-btn" data-scenario-preset="tight_sla">Tight SLA (-60m)</button>
+        <button type="button" class="ghost preset-btn" data-scenario-preset="reset">Reset baseline</button>
+      </div>
+    </div>
+    <form method="post" data-scenario-form data-busy-form>
       {% csrf_token %}
-      <div class="fields">{{ form.as_p }}</div>
-      <fieldset class="scenario-fieldset">
-        <legend>Mark resources offline in scenario</legend>
-        <div class="checkbox-row">
-          {% for r in resources %}
-            <label class="chip-check"><input type="checkbox" name="disabled_resources" value="{{ r.code }}"{% if r.code in disabled_codes %} checked{% endif %}> {{ r.code }} ({{ r.name }})</label>
-          {% endfor %}
-        </div>
-      </fieldset>
+      {% if form.non_field_errors %}{{ form.non_field_errors }}{% endif %}
+      <div class="scenario-groups">
+        <fieldset class="scenario-fieldset">
+          <legend>Capacity, staffing &amp; policy</legend>
+          <div class="fields">
+            <p>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</p>
+            <p>{{ form.solver.label_tag }}{{ form.solver }}{{ form.solver.errors }}</p>
+            <p>{{ form.capacity_scale.label_tag }}{{ form.capacity_scale }}{{ form.capacity_scale.errors }}</p>
+            <p>{{ form.shift_delta_minutes.label_tag }}{{ form.shift_delta_minutes }}{{ form.shift_delta_minutes.errors }}</p>
+            <p>{{ form.cost_multiplier.label_tag }}{{ form.cost_multiplier }}{{ form.cost_multiplier.errors }}</p>
+          </div>
+          <div class="checkbox-row">
+            {% for r in resources %}
+              <label class="chip-check"><input type="checkbox" name="disabled_resources" value="{{ r.code }}"{% if r.code in disabled_codes %} checked{% endif %}> Offline: {{ r.code }} ({{ r.name }})</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <fieldset class="scenario-fieldset">
+          <legend>Workload, bursts &amp; deadlines</legend>
+          <div class="fields">
+            <p>{{ form.duration_multiplier.label_tag }}{{ form.duration_multiplier }}{{ form.duration_multiplier.errors }}</p>
+            <p>{{ form.deadline_shift_minutes.label_tag }}{{ form.deadline_shift_minutes }}{{ form.deadline_shift_minutes.errors }}</p>
+            <p>{{ form.inject_burst_count.label_tag }}{{ form.inject_burst_count }}{{ form.inject_burst_count.errors }}</p>
+            <p>{{ form.inject_burst_effort.label_tag }}{{ form.inject_burst_effort }}{{ form.inject_burst_effort.errors }}</p>
+            <p>{{ form.inject_burst_impact.label_tag }}{{ form.inject_burst_impact }}{{ form.inject_burst_impact.errors }}</p>
+            <p>{{ form.priority_boost_category.label_tag }}{{ form.priority_boost_category }}{{ form.priority_boost_category.errors }}</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="scenario-fieldset">
+          <legend>Uncertainty model &amp; hard rules</legend>
+          <div class="fields">
+            <p>{{ form.distribution.label_tag }}{{ form.distribution }}{{ form.distribution.errors }}</p>
+            <p>{{ form.arrival_rate_per_hour.label_tag }}{{ form.arrival_rate_per_hour }}{{ form.arrival_rate_per_hour.errors }}</p>
+            <p><label for="{{ form.strict_sla.id_for_label }}">{{ form.strict_sla }} Strict SLA hard mode</label></p>
+            <p><label for="{{ form.enforce_skills.id_for_label }}">{{ form.enforce_skills }} Enforce skill constraints</label></p>
+          </div>
+        </fieldset>
+      </div>
       <div class="actions">
-        <button type="submit">Run scenario comparison</button>
+        <button type="submit" data-busy-label="Simulating…">Run scenario comparison</button>
+        <button type="submit" name="save_scenario" value="1" class="ghost">Run &amp; save scenario</button>
         {% if result and result.scenario.assignments %}
           <button type="submit" name="publish_scenario" value="1" class="ghost">Approve &amp; publish scenario plan</button>
         {% endif %}
       </div>
     </form>
   </section>
+
+  {% if saved_scenarios %}
+    <section class="panel">
+      <h2>Saved scenarios</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Saved scenarios comparison table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Scenario</th>
+              <th scope="col">Solver</th>
+              <th scope="col">Scheduled delta</th>
+              <th scope="col">On-time delta</th>
+              <th scope="col">Impact delta</th>
+              <th scope="col">Stability</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sc in saved_scenarios %}
+              <tr>
+                <th scope="row">{{ sc.name }} <span class="cell-sub">{{ sc.updated_at|date:'Y-m-d H:i' }}</span></th>
+                <td><span class="badge">{{ sc.summary_metrics.solver|default:'sla_aware' }}</span></td>
+                <td>{{ sc.summary_metrics.scheduled_delta|default:0|stringformat:"+d" }}</td>
+                <td>{{ sc.summary_metrics.on_time_delta|default:0|stringformat:"+d" }}</td>
+                <td><strong>{{ sc.summary_metrics.impact_delta|default:0|stringformat:"+d" }}</strong></td>
+                <td>{{ sc.summary_metrics.stability_pct|default:'—' }}%</td>
+                <td>
+                  <div class="actions">
+                    <a class="button button-ghost" href="?load={{ sc.pk }}">Load</a>
+                    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="delete_scenario"><input type="hidden" name="scenario_id" value="{{ sc.pk }}"><button type="submit" class="ghost">Delete</button></form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
 
   {% if result %}
     <section class="panel">
@@ -114,9 +195,9 @@
       </div>
     </section>
 
-    {% if result.diff.removed or result.diff.added %}
+    {% if result.diff.removed or result.diff.added or result.diff.reassigned %}
       <section class="panel">
-        <h2>Selection &amp; exclusion changes</h2>
+        <h2>Selection, reassignment &amp; exclusion changes</h2>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Scenario diff table">
           <table>
             <thead><tr><th scope="col">Case</th><th scope="col">Change</th><th scope="col">Impact</th><th scope="col">Explanation</th></tr></thead>
@@ -137,6 +218,14 @@
                   <td>{{ row.reason }}</td>
                 </tr>
               {% endfor %}
+              {% for row in result.diff.reassigned %}
+                <tr>
+                  <th scope="row">{{ row.external_id }}</th>
+                  <td><span class="badge badge-warn">Reassigned</span></td>
+                  <td>—</td>
+                  <td>{{ row.from_resource }} -> {{ row.to_resource }} ({{ row.start_delta_min|stringformat:"+d" }} min)</td>
+                </tr>
+              {% endfor %}
             </tbody>
           </table>
         </div>
@@ -144,4 +233,5 @@
     {% endif %}
   {% endif %}
 {% endif %}
+<script src="{% static 'operations/planner.js' %}" defer></script>
 {% endblock %}

@@ -1,20 +1,24 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Operational Connectors — DecisionOps{% endblock %}
 {% block content %}
 <div class="heading">
   <h1>Operational connectors</h1>
-  <a class="button button-ghost" href="{% url 'imports' %}">Standard CSV imports</a>
+  <div class="actions">
+    <a class="button button-ghost" href="{% url 'dc-connectors-sample-xlsx' %}">Download sample Excel (.xlsx)</a>
+    <a class="button button-ghost" href="{% url 'imports' %}">Standard CSV imports</a>
+  </div>
 </div>
 <p class="lead">Import CSV or Excel (.xlsx) files with reusable mappings and configure ServiceNow, Jira, REST API, or Webhook integrations. Connectors default to read-only or simulation mode; external write-back requires explicit permissions and sandbox verification.</p>
 {% include 'dc_nav.html' %}
 
 <section class="panel">
   <h2>CSV / Excel (.xlsx) mapped import</h2>
-  <form class="fields" method="post" enctype="multipart/form-data">
+  <form class="fields" method="post" enctype="multipart/form-data" data-busy-form>
     {% csrf_token %}
     <input type="hidden" name="action" value="mapped_import">
     {{ import_form.as_p }}
-    <button type="submit">Run import</button>
+    <button type="submit" data-busy-label="Importing…">Run import</button>
   </form>
   {% if import_result %}
     <div class="notice" role="status">
@@ -27,6 +31,43 @@
       </p>
     </div>
   {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Reusable column mapping presets</h2>
+  {% if presets %}
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Column mapping presets">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Preset</th>
+            <th scope="col">Format</th>
+            <th scope="col">Profile</th>
+            <th scope="col">Mapped columns</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pr in presets %}
+            <tr>
+              <th scope="row">{{ pr.name }}</th>
+              <td><span class="badge">{{ pr.get_file_format_display }}</span></td>
+              <td>{{ pr.profile.name|default:'—' }}</td>
+              <td>{{ pr.column_map|length }} fields mapped</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+  <details class="presets-drawer">
+    <summary>Create reusable column mapping preset</summary>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="create_preset">
+      <div class="fields">{{ preset_form.as_p }}</div>
+      <button type="submit">Save mapping preset</button>
+    </form>
+  </details>
 </section>
 
 <section class="panel">
@@ -52,12 +93,28 @@
             <td>{% if c.write_permitted and c.sandbox_verified %}<span class="badge badge-warn">Enabled</span>{% else %}<span class="badge badge-ok">Blocked by default</span>{% endif %}</td>
             <td>{{ c.last_cursor|default:'—' }}</td>
             <td>
-              <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="simulate_sample_sync">
-                <input type="hidden" name="connector_id" value="{{ c.pk }}">
-                <button type="submit" class="ghost">Run simulation sync</button>
-              </form>
+              <div class="actions">
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="simulate_sample_sync">
+                  <input type="hidden" name="connector_id" value="{{ c.pk }}">
+                  <button type="submit" class="ghost">Run simulation sync</button>
+                </form>
+                {% if c.base_url %}
+                  <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="test_connection">
+                    <input type="hidden" name="connector_id" value="{{ c.pk }}">
+                    <button type="submit" class="ghost">Test connection</button>
+                  </form>
+                  <form method="post" data-busy-form>
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="pull_remote">
+                    <input type="hidden" name="connector_id" value="{{ c.pk }}">
+                    <button type="submit" class="ghost" data-busy-label="Syncing…">Pull remote</button>
+                  </form>
+                {% endif %}
+              </div>
             </td>
           </tr>
         {% empty %}
@@ -90,7 +147,7 @@
           <th scope="col">Status</th>
           <th scope="col">Fetched</th>
           <th scope="col">Created / Updated / Unchanged</th>
-          <th scope="col">Rejected</th>
+          <th scope="col">Rejected &amp; log</th>
         </tr>
       </thead>
       <tbody>
@@ -102,7 +159,20 @@
             <td><span class="badge {% if r.status == 'success' %}badge-ok{% elif r.status == 'partial' %}badge-warn{% else %}badge-danger{% endif %}">{{ r.get_status_display }}</span></td>
             <td>{{ r.fetched_count }}</td>
             <td>{{ r.created_count }} / {{ r.updated_count }} / {{ r.unchanged_count }}</td>
-            <td>{{ r.rejected_count }}</td>
+            <td>
+              {{ r.rejected_count }}
+              {% if r.error_summary %}<span class="cell-sub">{{ r.error_summary|truncatechars:90 }}</span>{% endif %}
+              {% if r.change_log %}
+                <details>
+                  <summary>Changes ({{ r.change_log|length }})</summary>
+                  <ul class="changelog-list">
+                    {% for ch in r.change_log|slice:":8" %}
+                      <li><code>{{ ch.external_id }}</code> · {{ ch.action }}</li>
+                    {% endfor %}
+                  </ul>
+                </details>
+              {% endif %}
+            </td>
           </tr>
         {% empty %}
           <tr><td colspan="7" class="empty-state">No sync runs recorded yet.</td></tr>
@@ -111,4 +181,5 @@
     </table>
   </div>
 </section>
+<script src="{% static 'operations/planner.js' %}" defer></script>
 {% endblock %}

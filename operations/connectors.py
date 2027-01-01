@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import PureWindowsPath
 import re
+import time
+import urllib.error
 from urllib.parse import urlencode, urlsplit
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -156,6 +158,76 @@ def read_xlsx_rows(content: bytes) -> tuple[list[str], list[tuple[int, list[str]
     header = [h.strip() for h in parsed_rows[0]]
     data_rows = [(idx + 2, row) for idx, row in enumerate(parsed_rows[1:])]
     return header, data_rows
+
+
+def build_sample_xlsx_bytes() -> bytes:
+    """Generate a valid minimal .xlsx sample workbook in pure Python for mapped Excel import testing."""
+    rows = [
+        ["external_id", "category", "created_at", "due_at", "impact", "estimated_effort_minutes", "status", "priority", "required_skills", "dependencies"],
+        ["XLS-OPS-001", "payments", "2026-06-01T08:00:00Z", "2026-06-01T14:00:00Z", "90", "45", "open", "critical", "payments;tier2", ""],
+        ["XLS-OPS-002", "security", "2026-06-01T08:15:00Z", "2026-06-01T15:00:00Z", "85", "60", "open", "high", "security;network", ""],
+        ["XLS-OPS-003", "logistics", "2026-06-01T08:30:00Z", "2026-06-01T16:30:00Z", "70", "30", "open", "medium", "logistics", "XLS-OPS-001"],
+    ]
+    cols = "ABCDEFGHIJ"
+
+    def _xml_escape(val: str) -> str:
+        return (
+            val.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+
+    sheet_rows = []
+    for r_idx, row in enumerate(rows, start=1):
+        cells = []
+        for c_idx, val in enumerate(row):
+            ref = f"{cols[c_idx]}{r_idx}"
+            cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{_xml_escape(val)}</t></is></c>')
+        sheet_rows.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(sheet_rows)}</sheetData>'
+        "</worksheet>"
+    )
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        "</Types>"
+    )
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+    workbook = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Backlog" sheetId="1" r:id="rId1"/></sheets>'
+        "</workbook>"
+    )
+    wb_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        "</Relationships>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types)
+        zf.writestr("_rels/.rels", rels)
+        zf.writestr("xl/workbook.xml", workbook)
+        zf.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    return buf.getvalue()
 
 
 def _parse_iso_or_common_dt(raw: str | datetime | None, fallback: datetime | None = None) -> datetime:
@@ -679,8 +751,43 @@ def sync_connector_records(
     return sync_run
 
 
-def pull_remote_connector(connector: ConnectorConfig, *, mode: str | None = None, actor=None, http_opener=None) -> SyncRun:
-    """Pull incremental records from REST API, ServiceNow, or Jira using read-only/simulation defaults."""
+RETRYABLE_HTTP_CODES = {429, 502, 503, 504}
+
+
+def _urlopen_with_retry(
+    req: urllib.request.Request,
+    *,
+    opener=None,
+    timeout: int = 15,
+    max_retries: int = 3,
+    base_delay: float = 0.25,
+    sleep_fn=time.sleep,
+) -> tuple[bytes, int, int]:
+    """Execute HTTP request with bounded exponential backoff on transient 429/5xx/network errors."""
+    http_call = opener or urllib.request.urlopen
+    attempts = max(1, int(max_retries))
+    last_exc: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            with http_call(req, timeout=timeout) as resp:
+                status_code = getattr(resp, "status", 200)
+                return resp.read(), int(status_code), attempt
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            code = int(getattr(exc, "code", 0) or 0)
+            if code not in RETRYABLE_HTTP_CODES or attempt >= attempts:
+                raise
+            sleep_fn(base_delay * (2 ** (attempt - 1)))
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt >= attempts:
+                raise
+            sleep_fn(base_delay * (2 ** (attempt - 1)))
+    assert last_exc is not None
+    raise last_exc
+
+
+def _build_remote_pull_request(connector: ConnectorConfig) -> urllib.request.Request:
     base_url = validate_connector_url(connector.base_url)
     if not base_url:
         raise ValueError("Connector base_url is required for remote pull.")
@@ -699,19 +806,91 @@ def pull_remote_connector(connector: ConnectorConfig, *, mode: str | None = None
         query["updated_since"] = connector.last_cursor
 
     url = f"{base_url}?{urlencode(query)}" if query else base_url
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    opener = http_opener or urllib.request.urlopen
-    with opener(req, timeout=20) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    return urllib.request.Request(url, headers=headers, method="GET")
 
+
+def _extract_records_from_payload(payload) -> list[dict]:
     if isinstance(payload, list):
-        records = payload
-    elif isinstance(payload, dict):
-        records = payload.get("result") or payload.get("issues") or payload.get("results") or payload.get("items") or []
-    else:
-        raise ValueError("Unexpected JSON response shape from connector.")
+        return list(payload)
+    if isinstance(payload, dict):
+        records = payload.get("result") or payload.get("issues") or payload.get("results") or payload.get("items")
+        if isinstance(records, list):
+            return list(records)
+        return []
+    raise ValueError("Unexpected JSON response shape from connector.")
 
-    return sync_connector_records(connector, list(records), mode=mode, actor=actor)
+
+def probe_connector_connection(
+    connector: ConnectorConfig,
+    *,
+    http_opener=None,
+    max_retries: int = 2,
+    sleep_fn=time.sleep,
+) -> dict:
+    """Verify connector URL, credentials, permissions, and JSON shape without mutating data."""
+    try:
+        req = _build_remote_pull_request(connector)
+        raw, status_code, attempts = _urlopen_with_retry(
+            req, opener=http_opener, timeout=10, max_retries=max_retries, sleep_fn=sleep_fn
+        )
+        payload = json.loads(raw.decode("utf-8"))
+        records = _extract_records_from_payload(payload)
+        return {
+            "ok": True,
+            "status_code": status_code,
+            "attempts": attempts,
+            "sample_count": len(records),
+            "error": "",
+        }
+    except PermissionError as exc:
+        return {"ok": False, "status_code": 401, "attempts": 0, "sample_count": 0, "error": str(exc)}
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "status_code": int(getattr(exc, "code", 0) or 0),
+            "attempts": max_retries,
+            "sample_count": 0,
+            "error": f"HTTP {exc.code}: {exc.reason}",
+        }
+    except Exception as exc:
+        return {"ok": False, "status_code": 0, "attempts": max_retries, "sample_count": 0, "error": str(exc)}
+
+
+def pull_remote_connector(
+    connector: ConnectorConfig,
+    *,
+    mode: str | None = None,
+    actor=None,
+    http_opener=None,
+    max_retries: int = 3,
+    sleep_fn=time.sleep,
+) -> SyncRun:
+    """Pull incremental records from REST API, ServiceNow, or Jira with bounded retries & audit logging."""
+    req = _build_remote_pull_request(connector)
+    try:
+        raw, _status_code, _attempts = _urlopen_with_retry(
+            req, opener=http_opener, timeout=20, max_retries=max_retries, sleep_fn=sleep_fn
+        )
+        payload = json.loads(raw.decode("utf-8"))
+        records = _extract_records_from_payload(payload)
+    except Exception as exc:
+        effective_mode = mode or (
+            SyncRun.Mode.SIMULATION if connector.sync_mode == ConnectorConfig.SyncMode.SIMULATION else SyncRun.Mode.IMPORT
+        )
+        failed_key = hashlib.sha256(
+            f"failed:{connector.pk}:{effective_mode}:{timezone.now().isoformat()}:{exc}".encode("utf-8")
+        ).hexdigest()
+        SyncRun.objects.create(
+            connector=connector,
+            mode=effective_mode,
+            status=SyncRun.Status.FAILED,
+            idempotency_key=failed_key,
+            finished_at=timezone.now(),
+            error_summary=str(exc)[:500],
+        )
+        raise
+
+    return sync_connector_records(connector, records, mode=mode, actor=actor)
 
 
 def verify_webhook_signature(connector: ConnectorConfig, raw_body: bytes, provided_signature: str) -> bool:

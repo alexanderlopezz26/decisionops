@@ -3,47 +3,63 @@
 {% block content %}
 <div class="heading">
   <h1>Backlog</h1>
-  <a class="button" href="{% url 'imports' %}">Import cases</a>
+  <div class="actions">
+    <a class="button button-ghost" href="{% url 'case-create' %}">New case</a>
+    <a class="button" href="{% url 'imports' %}">Import cases</a>
+  </div>
 </div>
 <form class="panel fields" method="get">{{ form.as_p }}<button>Filter</button></form>
 <section class="panel">
   <div class="heading">
     <h2>{{ page_obj.paginator.count }} matching cases</h2>
   </div>
-  <div class="table-wrap">
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Backlog cases table">
     <table>
       <thead>
         <tr>
           <th scope="col">Case</th>
-          <th scope="col">Category</th>
+          <th scope="col">Category &amp; type</th>
+          <th scope="col">Priority</th>
           <th scope="col">Status</th>
-          <th scope="col">Created (UTC)</th>
           <th scope="col">Due (UTC)</th>
           <th scope="col">Impact</th>
           <th scope="col">Effort (min)</th>
+          <th scope="col">Skills &amp; owner</th>
         </tr>
       </thead>
       <tbody>
         {% for case in page_obj %}
           <tr>
-            <th scope="row">{{ case.external_id }}</th>
-            <td><span class="badge">{{ case.category }}</span></td>
+            <th scope="row">
+              <a href="{% url 'case-edit' case.pk %}">{{ case.external_id }}</a>
+              <span class="cell-sub">{{ case.created_at|date:'Y-m-d H:i' }}</span>
+            </th>
+            <td>
+              <span class="badge">{{ case.category }}</span>
+              <span class="cell-sub">{{ case.work_type }}</span>
+            </td>
+            <td>
+              <span class="badge {% if case.priority == 'critical' %}badge-danger{% elif case.priority == 'high' %}badge-warn{% elif case.priority == 'medium' %}badge-info{% endif %}">{{ case.get_priority_display }}</span>
+            </td>
             <td>
               <span class="badge {% if case.status == 'closed' %}badge-ok{% else %}badge-info{% endif %}">{{ case.get_status_display }}</span>
             </td>
-            <td>{{ case.created_at|date:'Y-m-d H:i' }}</td>
             <td>
               {{ case.due_at|date:'Y-m-d H:i' }}
               {% if case.due_at < now and case.status == 'open' %}
                 <span class="overdue">Overdue</span>
               {% endif %}
             </td>
-            <td><strong>{{ case.impact }}</strong></td>
+            <td><strong>{{ case.impact }}</strong>{% if case.cost %}<span class="cell-sub">Cost {{ case.cost }}</span>{% endif %}</td>
             <td>{{ case.estimated_effort_minutes }}</td>
+            <td>
+              {% for sk in case.required_skills %}<span class="badge">{{ sk }}</span> {% empty %}<span class="cell-sub">Any skill</span>{% endfor %}
+              {% if case.assigned_resource %}<span class="cell-sub">{{ case.assigned_resource.code }}</span>{% endif %}
+            </td>
           </tr>
         {% empty %}
           <tr>
-            <td colspan="7" class="empty-state">No cases match these filters.</td>
+            <td colspan="8" class="empty-state">No cases match these filters.</td>
           </tr>
         {% endfor %}
       </tbody>

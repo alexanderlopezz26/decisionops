@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Edit resource {{ resource.code }} — DecisionOps{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>Edit resource {{ resource.code }}</h1>
+  <a class="button button-ghost" href="{% url 'dc-resources' %}">Back to resources</a>
+</div>
+<p class="lead">Configure shift hours, capacity, load cap, skills, cost, weekday availability, blackout windows, and assignment rules.</p>
+{% include 'dc_nav.html' %}
+
+<section class="panel">
+  <h2>Resource configuration</h2>
+  <form method="post">
+    {% csrf_token %}
+    <div class="fields">{{ form.as_p }}</div>
+    <div class="actions">
+      <button type="submit">Save resource</button>
+      <a class="button button-ghost" href="{% url 'dc-resources' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

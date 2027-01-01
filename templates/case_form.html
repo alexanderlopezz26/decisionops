@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}{% if case %}Edit {{ case.external_id }} — DecisionOps{% else %}New operational case — DecisionOps{% endif %}{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>{% if case %}Edit case {{ case.external_id }}{% else %}New operational case{% endif %}</h1>
+  <a class="button button-ghost" href="{% url 'backlog' %}">Back to backlog</a>
+</div>
+<p class="lead">Fields adapt automatically to the selected planning profile so only relevant operational attributes are requested.</p>
+
+<section class="panel">
+  <h2>Select planning profile</h2>
+  <form class="fields" method="get">
+    <p>
+      <label for="case-profile-select">Active profile schema</label>
+      <select id="case-profile-select" name="profile">
+        {% for p in profiles %}
+          <option value="{{ p.slug }}"{% if active_profile and p.pk == active_profile.pk %} selected{% endif %}>{{ p.name }}</option>
+        {% endfor %}
+      </select>
+    </p>
+    <button type="submit" class="ghost">Switch profile schema</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Case attributes</h2>
+  <form method="post">
+    {% csrf_token %}
+    <div class="fields">{{ form.as_p }}</div>
+    <div class="actions">
+      <button type="submit">{% if case %}Save case changes{% else %}Create case{% endif %}</button>
+      <a class="button button-ghost" href="{% url 'backlog' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
