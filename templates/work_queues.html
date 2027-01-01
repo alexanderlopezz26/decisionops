@@ -3,8 +3,24 @@
 {% block content %}
 <div class="heading">
   <h1>Work queues</h1>
-  <a class="button" href="{% url 'simulations' %}">Open simulations</a>
+  <div class="actions">
+    <a class="button button-ghost" href="{% url 'decision-center' %}">Decision Center</a>
+    <a class="button" href="{% url 'simulations' %}">Open simulations</a>
+  </div>
 </div>
+{% if kpis %}
+  <section class="panel">
+    <h2>Operational execution overview</h2>
+    <ul class="kpi-grid" aria-label="Workspace execution metrics">
+      <li><strong>{{ kpis.open_backlog }}</strong> Open backlog</li>
+      <li><strong>{% if kpis.sla_met_pct is not None %}{{ kpis.sla_met_pct }}%{% else %}—{% endif %}</strong> Actual SLA met</li>
+      <li><strong>{% if kpis.mean_resolution_minutes is not None %}{{ kpis.mean_resolution_minutes }} min{% else %}—{% endif %}</strong> Mean resolution time</li>
+      <li><strong>{{ kpis.plan_stability_pct }}%</strong> Plan stability</li>
+      <li><strong>{{ kpis.effort_variance_pct }}%</strong> Effort variance</li>
+      <li><strong>{{ kpis.incident_count }}</strong> Logged incidents</li>
+    </ul>
+  </section>
+{% endif %}
 <section class="panel">
   <div class="table-wrap">
     <table>

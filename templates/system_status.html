@@ -28,6 +28,9 @@
         <tr><th scope="row">Database</th><td><code>{{ db.database }}</code></td></tr>
         <tr><th scope="row">Application role</th><td><code>{{ db.user }}</code></td></tr>
         <tr><th scope="row">Minimum required</th><td>PostgreSQL {{ minimum_pg }}+</td></tr>
+        {% if db.local_pg.installed %}
+          <tr><th scope="row">Local service state</th><td><span class="badge {% if db.local_pg.state == 'running' %}badge-ok{% elif db.local_pg.state == 'starting_up' %}badge-warn{% else %}badge-danger{% endif %}">{{ db.local_pg.state }}</span></td></tr>
+        {% endif %}
       </tbody>
     </table>
   </div>

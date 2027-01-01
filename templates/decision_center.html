@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Decision Center — DecisionOps{% endblock %}
 {% block content %}
 <div class="heading">
@@ -57,7 +58,7 @@
       </span>
     </div>
     <p class="lead">Hard constraints (skills, shifts, capacity, dependencies) are never violated. Soft preferences balance impact, SLA protection, load balance, and cost.</p>
-    <form class="fields" method="get">
+    <form class="fields" method="get" data-busy-form>
       <p>
         <label for="dc-solver">Active solver</label>
         <select id="dc-solver" name="solver">
@@ -69,7 +70,17 @@
       <p>
         <label for="dc-strict-sla"><input id="dc-strict-sla" type="checkbox" name="strict_sla" value="1"{% if strict_sla %} checked{% endif %}> Strict SLA hard mode</label>
       </p>
-      <button type="submit">Evaluate plans</button>
+      <button type="submit" data-busy-label="Evaluating…">Evaluate plans</button>
+      <details class="weights-disclosure">
+        <summary>Tune soft-constraint weights</summary>
+        <div class="fields weights-grid">
+          <p><label for="dc-w-impact">Impact weight</label><input id="dc-w-impact" name="w_impact" type="number" step="0.1" min="0" max="3" value="{{ soft_weights.impact }}"></p>
+          <p><label for="dc-w-sla">SLA weight</label><input id="dc-w-sla" name="w_sla" type="number" step="0.1" min="0" max="3" value="{{ soft_weights.sla }}"></p>
+          <p><label for="dc-w-balance">Balance weight</label><input id="dc-w-balance" name="w_balance" type="number" step="0.1" min="0" max="3" value="{{ soft_weights.balance }}"></p>
+          <p><label for="dc-w-cost">Cost weight</label><input id="dc-w-cost" name="w_cost" type="number" step="0.1" min="0" max="3" value="{{ soft_weights.cost }}"></p>
+          <p><label for="dc-w-pref">Preference weight</label><input id="dc-w-pref" name="w_preference" type="number" step="0.1" min="0" max="3" value="{{ soft_weights.preference }}"></p>
+        </div>
+      </details>
     </form>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Solver comparison table">
       <table>
@@ -148,14 +159,75 @@
           </tbody>
         </table>
       </div>
+      {% if resource_timeline and resource_timeline.rows %}
+        <div class="timeline-section">
+          <h3>Multi-resource schedule timeline</h3>
+          <p class="cell-sub">Window {{ resource_timeline.min_minute }}–{{ resource_timeline.max_minute }} min · Blue/teal blocks finish on time; red blocks finish past SLA; hatched regions indicate resource blackouts.</p>
+          <div class="gantt-list" role="region" aria-label="Per-resource schedule timeline">
+            {% for trow in resource_timeline.rows %}
+              <div class="gantt-row">
+                <div class="gantt-label">
+                  <strong>{{ trow.code }}</strong>
+                  <span class="cell-sub">{{ trow.shift }} · {{ trow.utilization_pct }}%</span>
+                </div>
+                <div class="gantt-track" aria-label="{{ trow.code }} scheduled blocks">
+                  <svg class="gantt-svg" viewBox="0 0 1000 32" preserveAspectRatio="none" role="img" aria-label="{{ trow.code }} schedule {{ trow.shift_start }} to {{ trow.shift_end }} min">
+                    <rect class="gantt-svg-bg" x="0" y="0" width="1000" height="32" rx="4"></rect>
+                    {% for blk in trow.blackouts %}
+                      <rect class="gantt-svg-blackout" x="{{ blk.svg_x }}" y="0" width="{{ blk.svg_w }}" height="32"><title>Unavailable {{ blk.start_minute }}–{{ blk.end_minute }} min</title></rect>
+                    {% endfor %}
+                    {% for b in trow.blocks %}
+                      <rect class="{% if b.on_time %}gantt-svg-ontime{% else %}gantt-svg-late{% endif %}" x="{{ b.svg_x }}" y="4" width="{{ b.svg_w }}" height="24" rx="4"><title>{{ b.external_id }} ({{ b.start_minute }}–{{ b.end_minute }}m, impact {{ b.impact }}): {{ b.reason }}</title></rect>
+                    {% endfor %}
+                  </svg>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
       {% if active_plan.assignments %}
-        <form class="fields publish-queue" method="post">
+        <details class="assignments-drawer">
+          <summary>Inspect assignment explanations ({{ active_plan.assignments|length }} scheduled)</summary>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Scheduled assignment explanations">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Case</th>
+                  <th scope="col">Resource</th>
+                  <th scope="col">Window</th>
+                  <th scope="col">SLA status</th>
+                  <th scope="col">Cost</th>
+                  <th scope="col">Decision rationale</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for a in active_plan.assignments|slice:":25" %}
+                  <tr>
+                    <th scope="row">{{ a.task.external_id }} <span class="cell-sub">{{ a.task.category }} · Impact {{ a.task.impact }}</span></th>
+                    <td>{{ a.resource_code }}</td>
+                    <td>{{ a.start_minute }}–{{ a.end_minute }} min</td>
+                    <td><span class="badge {% if a.on_time %}badge-ok{% else %}badge-danger{% endif %}">{% if a.on_time %}On time{% else %}Late{% endif %}</span></td>
+                    <td>{{ a.execution_cost }}</td>
+                    <td>{{ a.reason }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <form class="fields publish-queue" method="post" data-busy-form>
           {% csrf_token %}
           <input type="hidden" name="action" value="publish_resource_plan">
           <input type="hidden" name="solver" value="{{ selected_solver }}">
           {% if strict_sla %}<input type="hidden" name="strict_sla" value="1">{% endif %}
+          <input type="hidden" name="w_impact" value="{{ soft_weights.impact }}">
+          <input type="hidden" name="w_sla" value="{{ soft_weights.sla }}">
+          <input type="hidden" name="w_balance" value="{{ soft_weights.balance }}">
+          <input type="hidden" name="w_cost" value="{{ soft_weights.cost }}">
+          <input type="hidden" name="w_preference" value="{{ soft_weights.preference }}">
           <p><label for="dc-approval-notes">Approval notes (optional)</label><input id="dc-approval-notes" name="approval_notes" maxlength="300" placeholder="Reviewed capacity and SLA priorities"></p>
-          <button type="submit">Approve &amp; publish plan to queue</button>
+          <button type="submit" data-busy-label="Publishing…">Approve &amp; publish plan to queue</button>
         </form>
       {% endif %}
     </section>
@@ -169,6 +241,38 @@
         {% if active_plan.recommendations %}
           <div class="notice notice-warn" role="status">
             <p><strong>Recommended actions:</strong> {% for rec in active_plan.recommendations %}{{ rec }}{% if not forloop.last %} | {% endif %}{% endfor %}</p>
+          </div>
+        {% endif %}
+        {% if conflict_alternatives %}
+          <div class="alternatives-box">
+            <h3>Hypothetical conflict resolution alternatives</h3>
+            <p class="cell-sub">The active plan strictly preserved all hard constraints. Below are explicit hypothetical trade-offs if you choose to adjust capacity, skills, or SLA rules:</p>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Hypothetical conflict alternatives">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Alternative</th>
+                    <th scope="col">Change required</th>
+                    <th scope="col">Extra cases</th>
+                    <th scope="col">Unassigned left</th>
+                    <th scope="col">Impact delta</th>
+                    <th scope="col">Cost delta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for alt in conflict_alternatives %}
+                    <tr>
+                      <th scope="row">{{ alt.label }}{% if alt.feasible_all %} <span class="badge badge-ok">Full fit</span>{% endif %}</th>
+                      <td>{{ alt.change_applied }}</td>
+                      <td><strong>+{{ alt.scheduled_delta }}</strong></td>
+                      <td>{{ alt.unassigned }}</td>
+                      <td>+{{ alt.impact_delta }}</td>
+                      <td>{{ alt.cost_delta }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
           </div>
         {% endif %}
         <div class="table-wrap" tabindex="0" role="region" aria-label="Conflict diagnosis table">
@@ -212,4 +316,5 @@
     </ul>
   </section>
 {% endif %}
+<script src="{% static 'operations/planner.js' %}" defer></script>
 {% endblock %}

@@ -22,6 +22,9 @@ class ImportForm(forms.Form):
 class BacklogForm(forms.Form):
     status = forms.ChoiceField(choices=[("", "All statuses"), *Case.Status.choices], required=False)
     category = forms.CharField(max_length=60, required=False)
+    priority = forms.ChoiceField(choices=[("", "All priorities"), *Case.Priority.choices], required=False)
+    work_type = forms.CharField(label="Work type", max_length=40, required=False)
+    skill = forms.CharField(label="Required skill", max_length=40, required=False)
     due_before = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
 
     def clean_category(self):

@@ -1,15 +1,16 @@
 """Views and REST APIs for the Decision Center, Resource Planning, Scenario Lab, Calibration, and Connectors."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
+import hashlib
 import json
 from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -21,7 +22,10 @@ from .calibration import (
     load_real_operational_observations,
 )
 from .connectors import (
+    build_sample_xlsx_bytes,
     import_mapped_tabular,
+    probe_connector_connection,
+    pull_remote_connector,
     sync_connector_records,
     validate_connector_url,
     verify_webhook_signature,
@@ -36,18 +40,31 @@ from .models import (
     ImportBatch,
     PlanningProfile,
     Resource,
+    SavedScenario,
     SimulationComparison,
     SyncRun,
     Team,
     WorkQueue,
 )
-from .planning_forms import ConnectorForm, MappedImportForm, ResourceForm, ScenarioLabForm, TeamForm
-from .profiles import ensure_default_profiles
+from .planning_forms import (
+    CaseEditForm,
+    ColumnMappingPresetForm,
+    ConnectorForm,
+    MappedImportForm,
+    PlanningProfileForm,
+    ResourceEditForm,
+    ResourceForm,
+    ScenarioLabForm,
+    TeamForm,
+)
+from .profiles import ensure_default_profiles, validate_custom_fields
 from .resource_planner import (
     SOLVER_CHOICES,
     ResourceSpec,
     SoftWeights,
+    build_resource_timeline,
     compare_resource_solvers,
+    generate_conflict_alternatives,
     plan_with_resources,
     resources_from_models,
     tasks_from_cases,
@@ -114,6 +131,27 @@ def _seed_sample_resources(actor=None) -> tuple[int, int]:
     return t_created, r_created
 
 
+def _parse_soft_weights(params) -> SoftWeights:
+    defaults = SoftWeights()
+
+    def _f(name: str, fallback: float) -> float:
+        raw = params.get(name)
+        if raw in (None, ""):
+            return fallback
+        try:
+            return round(max(0.0, min(3.0, float(raw))), 2)
+        except ValueError:
+            return fallback
+
+    return SoftWeights(
+        impact=_f("w_impact", defaults.impact),
+        sla=_f("w_sla", defaults.sla),
+        balance=_f("w_balance", defaults.balance),
+        cost=_f("w_cost", defaults.cost),
+        preference=_f("w_preference", defaults.preference),
+    )
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def decision_center(request):
@@ -129,15 +167,19 @@ def decision_center(request):
     latest_queue = WorkQueue.objects.select_related("policy", "approved_by").order_by("-pk").first()
     queue_analytics = queue_execution_analytics(latest_queue) if latest_queue else None
 
-    selected_solver = (request.POST.get("solver") or request.GET.get("solver") or "sla_aware").strip()
+    params = request.POST if request.method == "POST" else request.GET
+    selected_solver = (params.get("solver") or "sla_aware").strip()
     if selected_solver not in SOLVER_CHOICES or selected_solver == "cpsat":
         selected_solver = "sla_aware"
-    strict_sla = (request.POST.get("strict_sla") or request.GET.get("strict_sla") or "") in {"1", "true", "on"}
+    strict_sla = (params.get("strict_sla") or "") in {"1", "true", "on"}
+    soft_weights = _parse_soft_weights(params)
 
     tasks = _open_task_specs(limit=250)
     res_specs = resources_from_models(resources)
     solver_comparison = None
     active_plan = None
+    conflict_alternatives = []
+    resource_timeline = None
 
     if tasks and res_specs:
         solver_comparison = compare_resource_solvers(
@@ -146,8 +188,15 @@ def decision_center(request):
             as_of=now,
             solvers=("fifo", "weighted", "sla_aware", "exact_bnb", "heuristic_ls"),
             strict_sla=strict_sla,
+            soft_weights=soft_weights,
         )
         active_plan = solver_comparison["plans"].get(selected_solver)
+        if active_plan is not None:
+            resource_timeline = build_resource_timeline(active_plan, res_specs)
+            if active_plan.conflicts:
+                conflict_alternatives = generate_conflict_alternatives(
+                    tasks, res_specs, active_plan, as_of=now, soft_weights=soft_weights
+                )
 
     if request.method == "POST":
         action = request.POST.get("action", "")
@@ -191,6 +240,9 @@ def decision_center(request):
             "queue_analytics": queue_analytics,
             "solver_comparison": solver_comparison,
             "active_plan": active_plan,
+            "conflict_alternatives": conflict_alternatives,
+            "resource_timeline": resource_timeline,
+            "soft_weights": soft_weights,
             "selected_solver": selected_solver,
             "strict_sla": strict_sla,
             "solver_choices": [(k, v) for k, v in SOLVER_CHOICES.items() if k != "cpsat"],
@@ -208,6 +260,7 @@ def resources_workspace(request):
     ensure_default_profiles()
     team_form = TeamForm()
     res_form = ResourceForm()
+    profile_form = PlanningProfileForm()
 
     if request.method == "POST":
         action = request.POST.get("action", "")
@@ -251,6 +304,24 @@ def resources_workspace(request):
                     return redirect("dc-resources")
                 except IntegrityError:
                     res_form.add_error("code", "A resource with this code already exists.")
+        elif action == "create_profile":
+            profile_form = PlanningProfileForm(request.POST)
+            if profile_form.is_valid():
+                cd = profile_form.cleaned_data
+                try:
+                    prof = PlanningProfile.objects.create(
+                        slug=cd["slug"],
+                        name=cd["name"],
+                        domain=cd["domain"],
+                        description=cd["description"],
+                        schema_config=profile_form.build_schema_config(),
+                        is_default=False,
+                    )
+                    AuditEvent.objects.create(actor=request.user, action="create_profile", entity_id=prof.pk)
+                    messages.success(request, f"Planning profile '{prof.name}' created.")
+                    return redirect("dc-resources")
+                except IntegrityError:
+                    profile_form.add_error("slug", "A planning profile with this slug already exists.")
         elif action == "toggle_resource":
             res = get_object_or_404(Resource, pk=request.POST.get("resource_id"))
             res.is_active = not res.is_active
@@ -269,6 +340,7 @@ def resources_workspace(request):
             "dc_section": "resources",
             "team_form": team_form,
             "res_form": res_form,
+            "profile_form": profile_form,
             "resources": resources,
             "teams": teams,
             "profiles": profiles,
@@ -278,13 +350,238 @@ def resources_workspace(request):
 
 @login_required
 @require_http_methods(["GET", "POST"])
+def resource_edit_view(request, pk):
+    """Edit full resource availability, blackout windows, weekdays, skills, and constraints."""
+    res = get_object_or_404(Resource.objects.select_related("team"), pk=pk)
+    avail = res.availability if isinstance(res.availability, dict) else {}
+    ac = res.assignment_constraints if isinstance(res.assignment_constraints, dict) else {}
+    raw_windows = avail.get("unavailable_windows") or []
+    win_str = ", ".join(f"{w[0]}-{w[1]}" for w in raw_windows if isinstance(w, (list, tuple)) and len(w) == 2)
+    weekdays = [str(d) for d in (avail.get("weekdays") or [0, 1, 2, 3, 4, 5, 6])]
+
+    initial = {
+        "name": res.name,
+        "team": res.team_id,
+        "shift_name": res.shift_name,
+        "shift_start_minute": res.shift_start_minute,
+        "shift_end_minute": res.shift_end_minute,
+        "daily_capacity_minutes": res.daily_capacity_minutes,
+        "max_load_pct": res.max_load_pct,
+        "skills": ", ".join(res.skills or []),
+        "hourly_cost": res.hourly_cost,
+        "is_active": res.is_active,
+        "available": bool(avail.get("available", True)),
+        "weekdays": weekdays,
+        "unavailable_windows": win_str,
+        "max_cases_per_day": ac.get("max_cases_per_day"),
+        "excluded_categories": ", ".join(ac.get("excluded_categories") or []),
+        "preferred_work_types": ", ".join(ac.get("preferred_work_types") or []),
+    }
+    form = ResourceEditForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        cd = form.cleaned_data
+        res.name = cd["name"]
+        res.team = cd["team"]
+        res.shift_name = cd["shift_name"]
+        res.shift_start_minute = cd["shift_start_minute"]
+        res.shift_end_minute = cd["shift_end_minute"]
+        res.daily_capacity_minutes = cd["daily_capacity_minutes"]
+        res.max_load_pct = cd["max_load_pct"]
+        res.skills = [s.strip().lower() for s in (cd["skills"] or "").split(",") if s.strip()]
+        res.hourly_cost = cd["hourly_cost"]
+        res.is_active = bool(cd["is_active"])
+        res.availability = {
+            "available": bool(cd["available"]),
+            "weekdays": [int(d) for d in (cd["weekdays"] or [])] or [0, 1, 2, 3, 4, 5, 6],
+            "unavailable_windows": cd.get("parsed_unavailable_windows") or [],
+        }
+        new_ac = {}
+        if cd.get("max_cases_per_day"):
+            new_ac["max_cases_per_day"] = cd["max_cases_per_day"]
+        excl = [c.strip() for c in (cd.get("excluded_categories") or "").split(",") if c.strip()]
+        if excl:
+            new_ac["excluded_categories"] = excl
+        prefs = [w.strip().lower() for w in (cd.get("preferred_work_types") or "").split(",") if w.strip()]
+        if prefs:
+            new_ac["preferred_work_types"] = prefs
+        res.assignment_constraints = new_ac
+        res.save()
+        AuditEvent.objects.create(actor=request.user, action="update_resource", entity_id=res.pk)
+        messages.success(request, f"Resource '{res.code}' updated.")
+        return redirect("dc-resources")
+
+    return render(
+        request,
+        "dc_resource_edit.html",
+        {"dc_section": "resources", "resource": res, "form": form},
+    )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def case_editor(request, pk=None):
+    """Profile-driven operational Case creation and editing."""
+    ensure_default_profiles()
+    profiles = list(PlanningProfile.objects.all())
+    case = get_object_or_404(Case.objects.select_related("profile", "assigned_resource"), pk=pk) if pk else None
+
+    requested_slug = (request.GET.get("profile") or "").strip()
+    active_profile = None
+    if requested_slug:
+        active_profile = next((p for p in profiles if p.slug == requested_slug), None)
+    if active_profile is None and case is not None and case.profile is not None:
+        active_profile = case.profile
+    if active_profile is None:
+        active_profile = next((p for p in profiles if p.is_default), profiles[0] if profiles else None)
+
+    now = timezone.now().replace(second=0, microsecond=0)
+    if case is not None:
+        c_rules = case.constraints if isinstance(case.constraints, dict) else {}
+        initial = {
+            "profile": active_profile.pk if active_profile else None,
+            "external_id": case.external_id,
+            "category": case.category,
+            "status": case.status,
+            "created_at": case.created_at,
+            "due_at": case.due_at,
+            "impact": case.impact,
+            "estimated_effort_minutes": case.estimated_effort_minutes,
+            "work_type": case.work_type,
+            "priority": case.priority,
+            "sla_target_minutes": case.sla_target_minutes,
+            "cost": case.cost,
+            "required_skills": ", ".join(case.required_skills or []),
+            "dependencies": ", ".join(case.dependencies or []),
+            "earliest_start_minute": c_rules.get("earliest_start_minute", 0),
+            "latest_finish_minute": c_rules.get("latest_finish_minute", 1440),
+            "required_team": c_rules.get("required_team", ""),
+            "preferred_team": c_rules.get("preferred_team", ""),
+            "allowed_shifts": ", ".join(c_rules.get("allowed_shifts") or []),
+            "assigned_resource": case.assigned_resource_id,
+        }
+        for cname, cval in (case.custom_fields or {}).items():
+            initial[f"custom__{cname}"] = cval
+    else:
+        initial = {
+            "profile": active_profile.pk if active_profile else None,
+            "created_at": now,
+            "due_at": now + timedelta(hours=8),
+            "status": Case.Status.OPEN,
+            "priority": Case.Priority.MEDIUM,
+            "impact": 65,
+            "estimated_effort_minutes": 45,
+        }
+
+    form = CaseEditForm(request.POST or None, initial=initial, active_profile=active_profile)
+    if request.method == "POST" and form.is_valid():
+        cd = form.cleaned_data
+        chosen_profile = cd.get("profile") or active_profile
+        raw_custom = {
+            name: cd.get(f"custom__{name}")
+            for name in form.custom_field_names
+            if cd.get(f"custom__{name}") not in (None, "")
+        }
+        try:
+            cleaned_custom = validate_custom_fields(chosen_profile, raw_custom)
+        except ValueError as exc:
+            form.add_error(None, str(exc))
+            cleaned_custom = None
+
+        if cleaned_custom is not None:
+            constraints = {}
+            if cd.get("earliest_start_minute"):
+                constraints["earliest_start_minute"] = cd["earliest_start_minute"]
+            if cd.get("latest_finish_minute") and cd["latest_finish_minute"] < 1440:
+                constraints["latest_finish_minute"] = cd["latest_finish_minute"]
+            if cd.get("required_team"):
+                constraints["required_team"] = cd["required_team"].strip()
+            if cd.get("preferred_team"):
+                constraints["preferred_team"] = cd["preferred_team"].strip()
+            shifts = [s.strip().lower() for s in (cd.get("allowed_shifts") or "").split(",") if s.strip()]
+            if shifts:
+                constraints["allowed_shifts"] = shifts
+
+            fields_payload = {
+                "external_id": cd["external_id"].strip(),
+                "category": cd["category"].strip(),
+                "status": cd["status"],
+                "created_at": cd["created_at"],
+                "due_at": cd["due_at"],
+                "impact": cd["impact"],
+                "estimated_effort_minutes": cd["estimated_effort_minutes"],
+                "profile": chosen_profile,
+                "work_type": (cd.get("work_type") or "incident").strip() or "incident",
+                "priority": cd.get("priority") or Case.Priority.MEDIUM,
+                "sla_target_minutes": cd.get("sla_target_minutes"),
+                "cost": cd.get("cost") if cd.get("cost") is not None else Decimal("0.00"),
+                "required_skills": [s.strip().lower() for s in (cd.get("required_skills") or "").split(",") if s.strip()],
+                "dependencies": [d.strip() for d in (cd.get("dependencies") or "").split(",") if d.strip()],
+                "constraints": constraints,
+                "assigned_resource": cd.get("assigned_resource"),
+                "custom_fields": cleaned_custom,
+            }
+            try:
+                if case is None:
+                    manual_checksum = hashlib.sha256(b"decisionops-manual-case-entry").hexdigest()
+                    batch, _ = ImportBatch.objects.get_or_create(
+                        checksum=manual_checksum,
+                        defaults={"source_name": "Manual workspace entry"},
+                    )
+                    case = Case.objects.create(source_batch=batch, **fields_payload)
+                    batch.valid_count = Case.objects.filter(source_batch=batch).count()
+                    batch.save(update_fields=["valid_count"])
+                    AuditEvent.objects.create(actor=request.user, action="create_case", entity_id=case.pk)
+                    messages.success(request, f"Case '{case.external_id}' created.")
+                else:
+                    for key, val in fields_payload.items():
+                        setattr(case, key, val)
+                    case.save()
+                    AuditEvent.objects.create(actor=request.user, action="update_case", entity_id=case.pk)
+                    messages.success(request, f"Case '{case.external_id}' updated.")
+                return redirect("backlog")
+            except IntegrityError:
+                form.add_error("external_id", "A case with this external ID already exists.")
+
+    return render(
+        request,
+        "case_form.html",
+        {
+            "case": case,
+            "form": form,
+            "profiles": profiles,
+            "active_profile": active_profile,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
 def scenario_lab_view(request):
-    """Interactive Scenario & Simulation Laboratory connected directly to plan publication."""
+    """Interactive Scenario & Simulation Laboratory connected directly to plan publication & persistence."""
     now = timezone.now()
     resources = list(Resource.objects.filter(is_active=True).select_related("team").order_by("code"))
     tasks = _open_task_specs(limit=250)
-    form = ScenarioLabForm(request.POST if request.method == "POST" else None)
-    disabled_codes = tuple(request.POST.getlist("disabled_resources")) if request.method == "POST" else ()
+
+    if request.method == "POST" and request.POST.get("action") == "delete_scenario":
+        saved = get_object_or_404(SavedScenario, pk=request.POST.get("scenario_id"))
+        label = saved.name
+        saved.delete()
+        AuditEvent.objects.create(actor=request.user, action="delete_scenario", entity_id=0)
+        messages.success(request, f"Deleted saved scenario '{label}'.")
+        return redirect("dc-scenario-lab")
+
+    loaded_saved = None
+    initial_data = None
+    disabled_codes: tuple[str, ...] = ()
+    if request.method == "GET" and request.GET.get("load"):
+        loaded_saved = SavedScenario.objects.filter(pk=request.GET.get("load")).first()
+        if loaded_saved and isinstance(loaded_saved.config, dict):
+            initial_data = dict(loaded_saved.config)
+            disabled_codes = tuple(str(c) for c in (loaded_saved.config.get("disabled_resources") or []))
+    elif request.method == "POST":
+        disabled_codes = tuple(request.POST.getlist("disabled_resources"))
+
+    form = ScenarioLabForm(request.POST if request.method == "POST" else None, initial=initial_data)
 
     result = None
     if tasks and resources:
@@ -308,6 +605,25 @@ def scenario_lab_view(request):
             )
             dist = cd["distribution"]
             arr_rate = cd["arrival_rate_per_hour"]
+        elif initial_data:
+            cfg = ScenarioConfig(
+                name=str(initial_data.get("name") or "Loaded Scenario")[:80],
+                solver=str(initial_data.get("solver") or "sla_aware"),
+                capacity_scale=float(initial_data.get("capacity_scale", 1.0)),
+                disabled_resources=disabled_codes,
+                shift_delta_minutes=int(initial_data.get("shift_delta_minutes", 0)),
+                duration_multiplier=float(initial_data.get("duration_multiplier", 1.0)),
+                deadline_shift_minutes=int(initial_data.get("deadline_shift_minutes", 0)),
+                priority_boost_category=str(initial_data.get("priority_boost_category") or ""),
+                cost_multiplier=float(initial_data.get("cost_multiplier", 1.0)),
+                strict_sla=bool(initial_data.get("strict_sla", False)),
+                enforce_skills=bool(initial_data.get("enforce_skills", True)),
+                inject_burst_count=int(initial_data.get("inject_burst_count", 0)),
+                inject_burst_effort=int(initial_data.get("inject_burst_effort", 45)),
+                inject_burst_impact=int(initial_data.get("inject_burst_impact", 85)),
+            )
+            dist = str(initial_data.get("distribution") or "lognormal")
+            arr_rate = float(initial_data.get("arrival_rate_per_hour", 0.0))
         else:
             cfg = ScenarioConfig()
             dist = "lognormal"
@@ -321,6 +637,44 @@ def scenario_lab_view(request):
             distribution=dist,
             arrival_rate_per_hour=arr_rate,
         )
+
+        if request.method == "POST" and form.is_valid() and request.POST.get("save_scenario") == "1":
+            cd = form.cleaned_data
+            saved_obj, _ = SavedScenario.objects.update_or_create(
+                name=cd["name"].strip(),
+                defaults={
+                    "created_by": request.user,
+                    "config": {
+                        "name": cd["name"].strip(),
+                        "solver": cd["solver"],
+                        "capacity_scale": cd["capacity_scale"],
+                        "disabled_resources": list(disabled_codes),
+                        "shift_delta_minutes": cd["shift_delta_minutes"],
+                        "duration_multiplier": cd["duration_multiplier"],
+                        "deadline_shift_minutes": cd["deadline_shift_minutes"],
+                        "priority_boost_category": cd["priority_boost_category"],
+                        "cost_multiplier": cd["cost_multiplier"],
+                        "strict_sla": cd["strict_sla"],
+                        "enforce_skills": cd["enforce_skills"],
+                        "inject_burst_count": cd["inject_burst_count"],
+                        "inject_burst_effort": cd["inject_burst_effort"],
+                        "inject_burst_impact": cd["inject_burst_impact"],
+                        "distribution": cd["distribution"],
+                        "arrival_rate_per_hour": cd["arrival_rate_per_hour"],
+                    },
+                    "summary_metrics": {
+                        "solver": cfg.solver,
+                        "scheduled_delta": result["deltas"]["scheduled"],
+                        "on_time_delta": result["deltas"]["on_time"],
+                        "impact_delta": result["deltas"]["total_impact"],
+                        "cost_delta": result["deltas"]["total_cost"],
+                        "stability_pct": result["diff"]["plan_stability_pct"],
+                        "fits_prob_pct": result["stress_test"]["fits_capacity_prob_pct"],
+                    },
+                },
+            )
+            AuditEvent.objects.create(actor=request.user, action="save_scenario", entity_id=saved_obj.pk)
+            messages.success(request, f"Saved scenario '{saved_obj.name}' for side-by-side comparison.")
 
         if request.method == "POST" and request.POST.get("publish_scenario") == "1" and result["scenario"].assignments:
             eff_cap = max(60, min(1440, result["scenario"].metrics["total_capacity_minutes"] or 480))
@@ -338,6 +692,7 @@ def scenario_lab_view(request):
             except QueueConflict as exc:
                 messages.error(request, str(exc))
 
+    saved_scenarios = list(SavedScenario.objects.select_related("created_by")[:12])
     return render(
         request,
         "dc_scenario_lab.html",
@@ -348,6 +703,8 @@ def scenario_lab_view(request):
             "disabled_codes": set(disabled_codes),
             "task_count": len(tasks),
             "result": result,
+            "saved_scenarios": saved_scenarios,
+            "loaded_saved": loaded_saved,
         },
     )
 
@@ -378,12 +735,26 @@ def calibration_view(request):
 
 
 @login_required
+@require_GET
+def connector_sample_xlsx(request):
+    """Download a pure-Python .xlsx sample file ready for mapped Excel import testing."""
+    data = build_sample_xlsx_bytes()
+    response = HttpResponse(
+        data,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="decisionops-mapped-sample.xlsx"'
+    return response
+
+
+@login_required
 @require_http_methods(["GET", "POST"])
 def connectors_view(request):
     """Operational connectors hub: CSV/Excel mapped imports, ServiceNow, Jira, REST, Webhooks."""
     ensure_default_profiles()
     import_form = MappedImportForm()
     conn_form = ConnectorForm()
+    preset_form = ColumnMappingPresetForm()
     import_result = None
 
     if request.method == "POST":
@@ -413,6 +784,24 @@ def connectors_view(request):
                         )
                 except ValueError as exc:
                     import_form.add_error("file", str(exc))
+        elif action == "create_preset":
+            preset_form = ColumnMappingPresetForm(request.POST)
+            if preset_form.is_valid():
+                cd = preset_form.cleaned_data
+                col_map, defaults = preset_form.build_mapping()
+                try:
+                    preset = ColumnMappingPreset.objects.create(
+                        name=cd["name"].strip(),
+                        profile=cd["profile"],
+                        file_format=cd["file_format"],
+                        column_map=col_map,
+                        defaults=defaults,
+                    )
+                    AuditEvent.objects.create(actor=request.user, action="create_mapping_preset", entity_id=preset.pk)
+                    messages.success(request, f"Mapping preset '{preset.name}' saved.")
+                    return redirect("dc-connectors")
+                except IntegrityError:
+                    preset_form.add_error("name", "A mapping preset with this name already exists.")
         elif action == "create_connector":
             conn_form = ConnectorForm(request.POST)
             if conn_form.is_valid():
@@ -435,6 +824,28 @@ def connectors_view(request):
                     return redirect("dc-connectors")
                 except (ValueError, IntegrityError) as exc:
                     conn_form.add_error(None, str(exc))
+        elif action == "test_connection":
+            conn = get_object_or_404(ConnectorConfig, pk=request.POST.get("connector_id"))
+            probe = probe_connector_connection(conn)
+            if probe["ok"]:
+                messages.success(
+                    request,
+                    f"Connector '{conn.name}' responded HTTP {probe['status_code']} ({probe['sample_count']} records detected, {probe['attempts']} attempt(s)).",
+                )
+            else:
+                messages.error(request, f"Connection test failed for '{conn.name}': {probe['error']}")
+            return redirect("dc-connectors")
+        elif action == "pull_remote":
+            conn = get_object_or_404(ConnectorConfig, pk=request.POST.get("connector_id"))
+            try:
+                run = pull_remote_connector(conn, actor=request.user)
+                messages.success(
+                    request,
+                    f"Remote sync #{run.pk} ({run.get_mode_display()}): {run.created_count} created, {run.updated_count} updated, {run.unchanged_count} unchanged, {run.rejected_count} rejected.",
+                )
+            except Exception as exc:
+                messages.error(request, f"Remote pull failed for '{conn.name}': {exc}")
+            return redirect("dc-connectors")
         elif action == "simulate_sample_sync":
             conn = get_object_or_404(ConnectorConfig, pk=request.POST.get("connector_id"))
             now_iso = timezone.now().isoformat()
@@ -514,6 +925,7 @@ def connectors_view(request):
             "dc_section": "connectors",
             "import_form": import_form,
             "conn_form": conn_form,
+            "preset_form": preset_form,
             "import_result": import_result,
             "connectors": connectors,
             "sync_runs": sync_runs,
@@ -607,6 +1019,7 @@ def api_resource_plan(request):
 
     tasks = _open_task_specs(limit=250)
     resources = _active_resource_specs()
+    soft_weights = _parse_soft_weights(payload.get("soft_weights") if isinstance(payload.get("soft_weights"), dict) else payload)
     try:
         plan = plan_with_resources(
             tasks,
@@ -614,12 +1027,13 @@ def api_resource_plan(request):
             as_of=as_of,
             solver=solver,
             strict_sla=strict_sla,
-            soft_weights=SoftWeights(),
+            soft_weights=soft_weights,
             allow_fallback=True,
         )
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
+    alternatives = generate_conflict_alternatives(tasks, resources, plan, as_of=as_of, soft_weights=soft_weights)
     return JsonResponse(
         {
             "solver": plan.solver,
@@ -652,6 +1066,7 @@ def api_resource_plan(request):
                 for c in plan.conflicts
             ],
             "recommendations": plan.recommendations,
+            "alternatives": alternatives,
             "cpsat": cpsat_availability(),
         }
     )

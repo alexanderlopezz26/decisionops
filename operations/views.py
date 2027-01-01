@@ -35,7 +35,7 @@ from .analytics import (
     historical_effort_calibration,
     simulate_plan_risk,
 )
-from .cluster import MINIMUM_POSTGRESQL, is_supported_pg_version
+from .cluster import MINIMUM_POSTGRESQL, classify_database_error, is_supported_pg_version, local_pg187_status
 from .day_planning import OPTIMIZED, day_plans, snapshot_cases
 from .decision import POLICY_LABELS, CaseInput, case_sla_status
 from .forms import (
@@ -74,6 +74,7 @@ from .work_queue import (
     queue_execution_analytics,
     reassign_work_item,
     update_item,
+    workspace_execution_kpis,
 )
 
 PAGE_SIZE = 25
@@ -122,12 +123,24 @@ def _paginated(page, results):
 
 
 def _backlog(form):
-    cases = Case.objects.order_by("due_at", "external_id")
+    cases = Case.objects.order_by("due_at", "external_id").select_related("assigned_resource", "profile")
     if filters := form.cleaned_data:
         if filters.get("status"):
             cases = cases.filter(status=filters["status"])
         if filters.get("category"):
             cases = cases.filter(category__iexact=filters["category"])
+        if filters.get("priority"):
+            cases = cases.filter(priority=filters["priority"])
+        if filters.get("work_type"):
+            cases = cases.filter(work_type__iexact=filters["work_type"].strip())
+        if filters.get("skill"):
+            skill_q = filters["skill"].strip().lower()
+            matching_pks = [
+                pk
+                for pk, skills in cases.values_list("pk", "required_skills")
+                if skill_q in [str(s).lower() for s in (skills or [])]
+            ]
+            cases = cases.filter(pk__in=matching_pks)
         if filters.get("due_before"):
             cases = cases.filter(due_at__date__lte=filters["due_before"])
     return cases
@@ -431,7 +444,54 @@ def work_queues(request):
     queues = WorkQueue.objects.select_related("policy").annotate(
         total=Count("items"), completed=Count("items", filter=Q(items__status=WorkItem.Status.COMPLETED)),
     ).order_by("-pk")
-    return render(request, "work_queues.html", {"page_obj": _page(queues, request)})
+    return render(
+        request,
+        "work_queues.html",
+        {"page_obj": _page(queues, request), "kpis": workspace_execution_kpis()},
+    )
+
+
+@login_required
+@require_GET
+def export_work_queue_csv(request, pk):
+    """Export planned vs actual execution audit log for a WorkQueue as CSV."""
+    queue = get_object_or_404(WorkQueue.objects.select_related("policy"), pk=pk)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="work-queue-{queue.pk}-execution.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        "external_id",
+        "status",
+        "assigned_resource",
+        "operator",
+        "planned_minutes",
+        "actual_minutes",
+        "planned_due_at_utc",
+        "completed_at_utc",
+        "sla_met",
+        "breach_reason",
+        "defer_reason",
+        "reassignments",
+    ])
+    for item in queue.items.select_related("case", "assigned_resource", "assignee").order_by("plan__rank", "pk"):
+        sla_met = ""
+        if item.completed_at:
+            sla_met = "yes" if item.completed_at <= item.planned_due_at else "no"
+        writer.writerow([
+            _csv_cell(item.case.external_id),
+            item.status,
+            _csv_cell(item.assigned_resource.code if item.assigned_resource_id else ""),
+            _csv_cell(item.assignee.get_username() if item.assignee_id else ""),
+            item.planned_minutes,
+            item.actual_minutes if item.actual_minutes is not None else "",
+            item.planned_due_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            item.completed_at.strftime("%Y-%m-%dT%H:%M:%SZ") if item.completed_at else "",
+            sla_met,
+            _csv_cell(item.breach_reason),
+            _csv_cell(item.defer_reason),
+            item.reassignment_count,
+        ])
+    return response
 
 
 @login_required
@@ -804,12 +864,17 @@ def healthz(request):
                 return JsonResponse({"status": "ok"})
             return JsonResponse({"status": "ok", "vendor": connection.vendor, "remote": get_runtime_remote_state()})
     except DatabaseError as exc:
-        msg = str(exc).lower()
-        transient = any(tok in msg for tok in ("starting up", "in recovery mode", "connection refused", "timeout"))
-        status_code = "starting_up" if (transient and not remote) else "unavailable"
+        host = connection.settings_dict.get("HOST", "")
+        port = connection.settings_dict.get("PORT", "")
+        diagnosis = classify_database_error(exc, host=host, port=port)
+        status_code = "starting_up" if (diagnosis["reason_code"] == "starting_up" and not remote) else "unavailable"
         payload = {"status": "unavailable"} if remote else {
             "status": status_code,
-            "error": "Database is starting up or recovering." if transient else "Database connection failed.",
+            "reason_code": diagnosis["reason_code"],
+            "transient": diagnosis["transient"],
+            "local_pg_state": diagnosis["local_pg_state"],
+            "error": diagnosis["summary_en"],
+            "hint": diagnosis["hint_en"],
         }
         return JsonResponse(payload, status=503)
 
@@ -818,10 +883,13 @@ def healthz(request):
 @require_GET
 def system_status(request):
     """Read-only system and PostgreSQL 18.7+ diagnostics page (never exposes credentials)."""
+    host = connection.settings_dict.get("HOST", "")
+    port = str(connection.settings_dict.get("PORT", ""))
+    local_pg = local_pg187_status(host, port or 5433) if host else {"installed": False, "state": "unknown"}
     db_info = {
         "vendor": connection.vendor,
-        "host": connection.settings_dict.get("HOST", ""),
-        "port": str(connection.settings_dict.get("PORT", "")),
+        "host": host,
+        "port": port,
         "database": connection.settings_dict.get("NAME", ""),
         "user": connection.settings_dict.get("USER", ""),
         "connected": False,
@@ -829,6 +897,8 @@ def system_status(request):
         "version": "Unavailable",
         "version_full": "",
         "error": "",
+        "diagnosis": None,
+        "local_pg": local_pg,
     }
     try:
         with connection.cursor() as cur:
@@ -847,8 +917,10 @@ def system_status(request):
             else:
                 cur.execute("SELECT 1")
                 db_info.update({"connected": True, "version": connection.vendor})
-    except DatabaseError:
-        db_info["error"] = "Unable to query PostgreSQL right now."
+    except DatabaseError as exc:
+        diagnosis = classify_database_error(exc, host=host, port=port)
+        db_info["diagnosis"] = diagnosis
+        db_info["error"] = f"{diagnosis['label_en']}: {diagnosis['summary_en']} {diagnosis['hint_en']}"
 
     counts = {
         "cases": Case.objects.count() if db_info["connected"] else 0,

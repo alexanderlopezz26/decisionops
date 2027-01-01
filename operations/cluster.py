@@ -424,6 +424,131 @@ def local_pg187_status(host: str, port: str | int, data_dir: Path | None = None)
     return {"installed": False, "state": "not_installed"}
 
 
+def classify_database_error(
+    exc_or_msg: Exception | str,
+    host: str = "",
+    port: str | int = "",
+    data_dir: Path | None = None,
+) -> dict:
+    """Classify PostgreSQL infrastructure errors clearly without leaking secrets."""
+    raw = str(exc_or_msg or "")
+    lower = raw.lower()
+    local_pg = (
+        local_pg187_status(host, port or 5433, data_dir=data_dir)
+        if host and is_loopback_host(host)
+        else {"installed": False, "state": "external" if host else "unknown"}
+    )
+
+    if any(
+        tok in lower
+        for tok in (
+            "password authentication failed",
+            "authentication failed",
+            "fe_sendauth",
+            "no pg_hba.conf entry",
+            "invalid authorization",
+        )
+    ) or ("role " in lower and "does not exist" in lower):
+        return {
+            "reason_code": "invalid_credentials",
+            "transient": False,
+            "local_pg_state": local_pg.get("state", "unknown"),
+            "label_en": "Invalid database credentials",
+            "label_es": "Credenciales de base de datos inválidas",
+            "summary_en": "PostgreSQL rejected the configured username or password.",
+            "summary_es": "PostgreSQL rechazó el usuario o la contraseña configurados.",
+            "hint_en": "Verify the active DPAPI PostgreSQL profile credentials in the DecisionOps launcher.",
+            "hint_es": "Verifica las credenciales del perfil PostgreSQL protegido con DPAPI en el lanzador de DecisionOps.",
+        }
+
+    if any(
+        tok in lower
+        for tok in (
+            "starting up",
+            "in recovery mode",
+            "consistent recovery state",
+            "not yet accepting connections",
+        )
+    ) or local_pg.get("state") == "starting_up":
+        return {
+            "reason_code": "starting_up",
+            "transient": True,
+            "local_pg_state": local_pg.get("state", "starting_up"),
+            "label_en": "Database service starting up",
+            "label_es": "Servicio de base de datos iniciando",
+            "summary_en": "PostgreSQL is still booting or completing crash/WAL recovery after startup.",
+            "summary_es": "PostgreSQL aún está iniciando o completando la recuperación WAL tras el arranque.",
+            "hint_en": "Wait a few seconds and retry; no data reset is needed.",
+            "hint_es": "Espera unos segundos y reintenta; no es necesario restablecer los datos.",
+        }
+
+    if any(tok in lower for tok in ("incompatible_postgresql", "requires postgresql")):
+        return {
+            "reason_code": "incompatible_version",
+            "transient": False,
+            "local_pg_state": local_pg.get("state", "unknown"),
+            "label_en": "Incompatible PostgreSQL version",
+            "label_es": "Versión de PostgreSQL incompatible",
+            "summary_en": f"Connected PostgreSQL server does not meet the minimum {MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}+ requirement.",
+            "summary_es": f"El servidor PostgreSQL conectado no cumple el requisito mínimo {MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}+.",
+            "hint_en": f"Switch to a PostgreSQL {MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}+ profile in the launcher.",
+            "hint_es": f"Cambia a un perfil PostgreSQL {MINIMUM_POSTGRESQL[0]}.{MINIMUM_POSTGRESQL[1]}+ en el lanzador.",
+        }
+
+    if local_pg.get("installed") and local_pg.get("state") == "stopped":
+        stale_note_en = " (stale PID file detected after previous shutdown)" if local_pg.get("stale_pid_detected") else ""
+        stale_note_es = " (se detectó un archivo PID obsoleto del apagado anterior)" if local_pg.get("stale_pid_detected") else ""
+        return {
+            "reason_code": "service_stopped",
+            "transient": True,
+            "local_pg_state": "stopped",
+            "stale_pid_detected": bool(local_pg.get("stale_pid_detected")),
+            "label_en": "PostgreSQL service stopped",
+            "label_es": "Servicio PostgreSQL detenido",
+            "summary_en": f"The local isolated PostgreSQL 18.7 service is currently stopped{stale_note_en}.",
+            "summary_es": f"El servicio local aislado de PostgreSQL 18.7 está detenido{stale_note_es}.",
+            "hint_en": "Start the service from the DecisionOps tray launcher or wait for automatic cold-start recovery.",
+            "hint_es": "Inicia el servicio desde el lanzador de bandeja de DecisionOps o espera la recuperación automática en frío.",
+        }
+
+    if any(
+        tok in lower
+        for tok in (
+            "timed out",
+            "timeout",
+            "connection refused",
+            "could not connect",
+            "connection to server",
+            "network is unreachable",
+            "name or service not known",
+            "getaddrinfo",
+        )
+    ):
+        return {
+            "reason_code": "unreachable_timeout",
+            "transient": True,
+            "local_pg_state": local_pg.get("state", "unknown"),
+            "label_en": "Database host not responding",
+            "label_es": "El servidor de base de datos no responde",
+            "summary_en": "PostgreSQL did not answer within the connection timeout or refused the socket.",
+            "summary_es": "PostgreSQL no respondió dentro del tiempo límite o rechazó la conexión.",
+            "hint_en": "Verify that the database host, port, firewall, and service status are reachable.",
+            "hint_es": "Verifica que el host, puerto, firewall y estado del servicio de base de datos estén accesibles.",
+        }
+
+    return {
+        "reason_code": "unknown",
+        "transient": False,
+        "local_pg_state": local_pg.get("state", "unknown"),
+        "label_en": "Database connection error",
+        "label_es": "Error de conexión a base de datos",
+        "summary_en": "DecisionOps could not execute a query against the configured PostgreSQL server.",
+        "summary_es": "DecisionOps no pudo ejecutar una consulta en el servidor PostgreSQL configurado.",
+        "hint_en": "Inspect System Diagnostics or the DecisionOps launcher logs for details.",
+        "hint_es": "Revisa Diagnóstico del sistema o los registros del lanzador de DecisionOps.",
+    }
+
+
 def ensure_local_pg187_running(
     host: str,
     port: str | int,

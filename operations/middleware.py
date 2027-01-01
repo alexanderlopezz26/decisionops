@@ -161,27 +161,48 @@ class RuntimeSecurityMiddleware:
 
     def process_exception(self, request, exception):
         if isinstance(exception, (OperationalError, InterfaceError)):
+            from django.db import connection
+
+            from .cluster import classify_database_error
             from .ui_prefs import resolve_request_language
 
             lang = resolve_request_language(request)
+            remote = False
+            try:
+                remote = is_remote_request(request)
+            except Exception:
+                remote = False
+            host = connection.settings_dict.get("HOST", "")
+            port = connection.settings_dict.get("PORT", "")
+            diagnosis = classify_database_error(exception, host=host, port=port)
             if request.path.startswith("/api/") or request.path == "/healthz/":
                 msg = (
-                    "PostgreSQL no está disponible en este momento. Revisa el lanzador de DecisionOps o el servicio de base de datos."
+                    "PostgreSQL no está disponible en este momento. " + diagnosis["summary_es"]
                     if lang == "es"
-                    else "PostgreSQL is currently unavailable. Check the DecisionOps launcher or database service."
+                    else "PostgreSQL is currently unavailable. " + diagnosis["summary_en"]
                 )
-                return _apply_security_headers(
-                    JsonResponse(
-                        {
-                            "status": "unavailable",
-                            "code": "database_unavailable",
-                            "error": msg,
-                        },
-                        status=503,
-                    )
-                )
+                payload = {
+                    "status": "starting_up" if (diagnosis["reason_code"] == "starting_up" and not remote) else "unavailable",
+                    "code": "database_unavailable",
+                    "error": msg,
+                }
+                if not remote:
+                    payload.update({
+                        "reason_code": diagnosis["reason_code"],
+                        "hint": diagnosis["hint_es"] if lang == "es" else diagnosis["hint_en"],
+                        "transient": diagnosis["transient"],
+                    })
+                return _apply_security_headers(JsonResponse(payload, status=503))
             return _apply_security_headers(
-                render(request, "database_unavailable.html", {"ui_lang": lang}, status=503)
+                render(
+                    request,
+                    "database_unavailable.html",
+                    {
+                        "ui_lang": lang,
+                        "diagnosis": diagnosis if not remote else None,
+                    },
+                    status=503,
+                )
             )
         return None
 
