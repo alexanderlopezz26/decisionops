@@ -60,10 +60,22 @@ def _apply_runtime_environment(data_dir: Path, *, remote_host: str = "") -> dict
         profiles_path = layout["root"] / "config" / "postgres-profiles.dpapi"
         try:
             active_profile = get_active_profile(profiles_path)
-        except OSError:
+            os.environ.pop("DECISIONOPS_PROFILE_QUARANTINED", None)
+        except OSError as exc:
             active_profile = None
+            os.environ["DECISIONOPS_PROFILE_QUARANTINED"] = "1"
+            logging.getLogger("decisionops.server").warning(
+                "DPAPI PostgreSQL profile could not be decrypted and was quarantined: %s",
+                type(exc).__name__,
+            )
         if active_profile:
-            ensure_local_pg187_running(active_profile["host"], active_profile["port"], layout["root"])
+            pg_ready = ensure_local_pg187_running(active_profile["host"], active_profile["port"], layout["root"])
+            logging.getLogger("decisionops.server").info(
+                "Local PostgreSQL check for %s:%s ready=%s",
+                active_profile["host"],
+                active_profile["port"],
+                pg_ready,
+            )
             os.environ["PGHOST"] = active_profile["host"]
             os.environ["PGPORT"] = active_profile["port"]
             os.environ["PGDATABASE"] = active_profile["dbname"]
@@ -206,14 +218,14 @@ def wait_for_database_ready(
 
 def _run_server(args) -> int:
     data_dir = get_data_dir(args.data_dir)
-    layout = _apply_runtime_environment(data_dir, remote_host=args.remote_host or "")
-
-    log_file = layout["logs"] / "decisionops-server.log"
+    early_layout = ensure_data_layout(data_dir)
+    log_file = early_layout["logs"] / "decisionops-server.log"
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=[logging.FileHandler(log_file, encoding="utf-8")],
     )
+    layout = _apply_runtime_environment(data_dir, remote_host=args.remote_host or "")
 
     import django
     from django.core.management import call_command

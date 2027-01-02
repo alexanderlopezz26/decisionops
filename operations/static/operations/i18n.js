@@ -246,6 +246,21 @@
     "This work item is no longer active.": "Este elemento de trabajo ya no está activo.",
     "Another operator is working on this case.": "Otro operador está trabajando en este caso.",
     "Refresh the queue before changing this work item.": "Actualiza la cola antes de modificar este elemento de trabajo.",
+    "Due date must be on or after the received timestamp.": "La fecha de vencimiento debe ser igual o posterior a la fecha de recepción.",
+    "File exceeds the 2 MiB limit.": "El archivo supera el límite de 2 MiB.",
+    "Latest finish must be greater than earliest start.": "El fin más tardío debe ser posterior al inicio más temprano.",
+    "Shift end must be greater than shift start.": "El fin del turno debe ser posterior al inicio del turno.",
+    "Unavailable windows must be within 0..1440 with start < end.": "Las ventanas no disponibles deben estar entre 0..1440 con inicio < fin.",
+    "Use integer minute pairs like 210-240.": "Usa pares enteros de minutos como 210-240.",
+    "Use start-end minute pairs like 210-240.": "Usa pares inicio-fin de minutos como 210-240.",
+    "A case with this external ID already exists.": "Ya existe un caso con este identificador externo.",
+    "A mapping preset with this name already exists.": "Ya existe una plantilla de mapeo con este nombre.",
+    "A planning profile with this slug already exists.": "Ya existe un perfil de planificación con este slug.",
+    "A resource with this code already exists.": "Ya existe un recurso con este código.",
+    "A team with this code already exists.": "Ya existe un equipo con este código.",
+    "Capacity must be an integer between 1 and 1,440 minutes.": "La capacidad debe ser un número entero entre 1 y 1,440 minutos.",
+    "Case reassigned.": "Caso reasignado.",
+    "Execution log entry recorded.": "Registro de ejecución guardado.",
     "Please enter a correct username and password. Note that both fields may be case-sensitive.":
       "Ingresa un usuario y contraseña correctos. Ten en cuenta que ambos campos distinguen mayúsculas y minúsculas.",
     "This field is required.": "Este campo es obligatorio.",
@@ -1110,6 +1125,105 @@
     [
       /^(\d+) min$/,
       function (_, m) { return m + " min"; },
+    ],
+    // Operational planning, connectors & scenario flash messages
+    [
+      /^Approved and published resource plan as Queue (\d+)\.$/,
+      function (_, id) { return "Plan de recursos aprobado y publicado como Cola " + id + "."; },
+    ],
+    [
+      /^Queue (\d+) approved for execution\.$/,
+      function (_, id) { return "Cola " + id + " aprobada para ejecución."; },
+    ],
+    [
+      /^Loaded sample backlog \((\d+) valid cases\)\.$/,
+      function (_, n) { return "Backlog de muestra cargado (" + n + " casos válidos)."; },
+    ],
+    [
+      /^Sample operational teams \((\d+)\) and resources \((\d+)\) ready\.$/,
+      function (_, t, r) { return "Equipos operativos (" + t + ") y recursos (" + r + ") de muestra listos."; },
+    ],
+    [
+      /^Case '(.+)' created\.$/,
+      function (_, id) { return "Caso '" + id + "' creado."; },
+    ],
+    [
+      /^Case '(.+)' updated\.$/,
+      function (_, id) { return "Caso '" + id + "' actualizado."; },
+    ],
+    [
+      /^Team '(.+)' created\.$/,
+      function (_, name) { return "Equipo '" + name + "' creado."; },
+    ],
+    [
+      /^Resource '(.+)' created\.$/,
+      function (_, code) { return "Recurso '" + code + "' creado."; },
+    ],
+    [
+      /^Resource '(.+)' updated\.$/,
+      function (_, code) { return "Recurso '" + code + "' actualizado."; },
+    ],
+    [
+      /^Resource '(.+)' status updated\.$/,
+      function (_, code) { return "Estado del recurso '" + code + "' actualizado."; },
+    ],
+    [
+      /^Planning profile '(.+)' created\.$/,
+      function (_, name) { return "Perfil de planificación '" + name + "' creado."; },
+    ],
+    [
+      /^Mapping preset '(.+)' saved\.$/,
+      function (_, name) { return "Plantilla de mapeo '" + name + "' guardada."; },
+    ],
+    [
+      /^Saved scenario '(.+)' for side-by-side comparison\.$/,
+      function (_, name) { return "Escenario '" + name + "' guardado para comparación lado a lado."; },
+    ],
+    [
+      /^Deleted saved scenario '(.+)'\.$/,
+      function (_, name) { return "Escenario guardado '" + name + "' eliminado."; },
+    ],
+    [
+      /^Scenario '(.+)' approved and published as Queue (\d+)\.$/,
+      function (_, name, id) { return "Escenario '" + name + "' aprobado y publicado como Cola " + id + "."; },
+    ],
+    [
+      /^Connector '(.+)' configured in (.+) mode\.$/,
+      function (_, name, mode) { return "Conector '" + name + "' configurado en modo " + mode + "."; },
+    ],
+    [
+      /^Connector '(.+)' responded HTTP (\d+) \((\d+) records detected, (\d+) attempt\(s\)\)\.$/,
+      function (_, name, code, cnt, att) {
+        return "El conector '" + name + "' respondió HTTP " + code + " (" + cnt + " registros detectados, " + att + " intento(s)).";
+      },
+    ],
+    [
+      /^Connection test failed for '(.+)': (.+)$/,
+      function (_, name, err) { return "La prueba de conexión falló para '" + name + "': " + err; },
+    ],
+    [
+      /^Remote sync #(\d+) \((.+)\): (\d+) created, (\d+) updated, (\d+) unchanged, (\d+) rejected\.$/,
+      function (_, id, mode, c, u, un, r) {
+        return "Sincronización remota #" + id + " (" + mode + "): " + c + " creados, " + u + " actualizados, " + un + " sin cambios, " + r + " rechazados.";
+      },
+    ],
+    [
+      /^Remote pull failed for '(.+)': (.+)$/,
+      function (_, name, err) { return "La extracción remota falló para '" + name + "': " + err; },
+    ],
+    [
+      /^Simulation sync #(\d+) completed: (\d+) would create, (\d+) would update, (\d+) unchanged\.$/,
+      function (_, id, c, u, un) {
+        return "Sincronización simulada #" + id + " completada: " + c + " se crearían, " + u + " se actualizarían, " + un + " sin cambios.";
+      },
+    ],
+    [
+      /^Simulation preview: (\d+) valid rows, (\d+) rejected\.$/,
+      function (_, v, r) { return "Vista previa de simulación: " + v + " filas válidas, " + r + " rechazadas."; },
+    ],
+    [
+      /^Imported (\d+) new and (\d+) updated cases\.$/,
+      function (_, n, u) { return "Importados " + n + " casos nuevos y " + u + " actualizados."; },
     ],
   ];
 
