@@ -269,20 +269,34 @@ try {
     $cscArgs += $launcherSource
     Invoke-Checked -FilePath $cscPath -ArgumentList $cscArgs -Description "DecisionOps.exe compilation"
 
+    $reqLines = Get-Content -LiteralPath (Join-Path $appRoot "requirements-portable.txt")
+    $djangoVer = ($reqLines | Where-Object { $_ -match '^Django==' } | Select-Object -First 1) -replace '^Django==', ''
+    if (-not $djangoVer) { $djangoVer = "6.1.x" }
+    $psycopgVer = ($reqLines | Where-Object { $_ -match '^psycopg(\[binary\])?==' } | Select-Object -First 1) -replace '^psycopg(\[binary\])?==', ''
+    if (-not $psycopgVer) { $psycopgVer = "3.3.x" }
+
     $readmeLines = @(
         "DecisionOps - Portable Windows x64 Distribution",
         "===============================================",
         "Commit: $commit",
-        "Bundled Runtime: CPython $pythonVersion (win_amd64) + Django 6.1.3 + psycopg 3.3.9 + Waitress + WhiteNoise + WebView2",
+        "Bundled Runtime: CPython $pythonVersion (win_amd64) + Django $djangoVer + psycopg $psycopgVer + Waitress + WhiteNoise + WebView2",
         "",
         "How to run:",
         "  1. Extract the entire ZIP archive to any folder of your choice.",
-        "  2. Double-click DecisionOps.exe.",
-        "  3. DecisionOps opens in its own desktop window and places an icon in the Windows system tray.",
+        "  2. Verify the SHA-256 checksum against the published .sha256 release asset.",
+        "  3. Double-click DecisionOps.exe.",
+        "  4. DecisionOps opens in its own desktop window and places an icon in the Windows system tray.",
+        "",
+        "Windows SmartScreen & Integrity Note:",
+        "  DecisionOps.exe is compiled from tracked source in GitHub Actions without a commercial EV Authenticode",
+        "  certificate. Windows SmartScreen may display an 'Unknown publisher' prompt on first run; verify the",
+        "  ZIP SHA-256 and release provenance attestation before selecting 'More info -> Run anyway'.",
         "",
         "Data separation:",
         "  Configuration, DPAPI-encrypted PostgreSQL 18.7+ profiles, WebView2 profile, and server logs are stored",
         "  outside this folder in %LOCALAPPDATA%\DecisionOps (or --data-dir). Replacing this folder preserves data.",
+        "  Note: DPAPI files are bound to the current Windows user and machine. Moving data to another PC/user",
+        "  safely quarantines unreadable .dpapi files (.unreadable-*) without touching your PostgreSQL database.",
         "",
         "PostgreSQL 18.7+ requirement:",
         "  Configure your local or external PostgreSQL 18.7+ connection via tray menu -> PostgreSQL 18.7+ Profiles.",

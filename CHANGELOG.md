@@ -2,7 +2,18 @@
 
 All notable changes to **DecisionOps** are documented in this file. Prebuilt Windows x64 portable archives are published under [GitHub Releases](https://github.com/alexanderlopezz26/decisionops/releases).
 
-## Unreleased
+## v0.6.1 — 2027-01-01
+
+### Fixed
+- **WebView2 HTTP 4xx/5xx Overlay Handling (`launcher/Program.cs`)**: restricted the generic `"Local connection interrupted"` overlay to genuine network failures (`args.HttpStatusCode == 0`), allowing HTTP 503 structured PostgreSQL/DPAPI recovery pages and HTTP 403/404 views to render directly inside the native desktop window.
+- **DPAPI Quarantine Recovery Diagnostics & Cold-Start Logging (`operations/cluster.py`, `decisionops_server.py`)**: initialized server file logging before environment/cluster bootstrap so cold-start PostgreSQL 18.7 startup diagnostics and DPAPI quarantine events are captured without leaking secrets, and added an explicit `dpapi_unreadable` error classification with bilingual ES/EN recovery guidance.
+- **Complete ES/EN Operational Planning Flash & Form Messages (`operations/static/operations/i18n.js`, `tests/test_i18n_and_recovery.py`)**: translated 38 operational planning, connector, scenario lab, and form validation messages into Spanish with automated regression coverage.
+- **Container Reverse-Proxy HTTPS Headers (`Dockerfile`)**: configured `waitress-serve` with `--trusted-proxy=* --trusted-proxy-count=1 --trusted-proxy-headers='x-forwarded-proto x-forwarded-for'` so `DECISIONOPS_HTTPS_ONLY=1` behind TLS reverse proxies (e.g., Render) does not trigger HTTPS redirect loops.
+
+### Added
+- **Supply Chain & Release Integrity (`.github/workflows/release.yml`, `scripts/build_portable_windows.ps1`, `SECURITY.md`)**: added CycloneDX 1.5 SBOM generation (`DecisionOps-sbom.cdx.json`) and GitHub Actions build provenance attestation (`actions/attest-build-provenance`), dynamically populated runtime versions plus Windows SmartScreen verification notes in `README-PORTABLE.txt`, and updated supported version metadata in `SECURITY.md`.
+
+## v0.6.0 — 2027-01-02
 
 ### Added
 - **Configurable Operational Planning Model (`0006_operational_planning_models.py`, `operations/profiles.py`)**: added `PlanningProfile` (`itsm-operations`, `field-service`, `backoffice-claims`), `Team`, `Resource`, `WorkItemLog`, `ColumnMappingPreset`, `ConnectorConfig`, `SyncRun`, and backward-compatible operational attributes on `Case`, `WorkQueue`, and `WorkItem`.

@@ -275,3 +275,51 @@ def test_launcher_source_uses_localized_strings_for_all_dialogs():
     assert 'LauncherUiPrefs.T("Local connection interrupted"' in src
     assert 'LauncherUiPrefs.T("DecisionOps Status"' in src
     assert 'LauncherUiPrefs.T("DecisionOps System Diagnostics"' in src
+    assert "args.HttpStatusCode > 0" in src
+
+
+def test_operational_planning_messages_and_dpapi_quarantine_recovery(tmp_path, monkeypatch):
+    repo_root = Path(__file__).resolve().parent.parent
+    samples = [
+        "Due date must be on or after the received timestamp.",
+        "Shift end must be greater than shift start.",
+        "A resource with this code already exists.",
+        "Approved and published resource plan as Queue 7.",
+        "Queue 7 approved for execution.",
+        "Loaded sample backlog (25 valid cases).",
+        "Sample operational teams (3) and resources (4) ready.",
+        "Case 'CASE-001' created.",
+        "Resource 'OP-ALICE' updated.",
+        "Saved scenario 'Peak Shift' for side-by-side comparison.",
+        "Connector 'SNOW' configured in Read-only mode.",
+        "Connector 'SNOW' responded HTTP 200 (12 records detected, 1 attempt(s)).",
+        "Connection test failed for 'SNOW': HTTP 401",
+        "Remote sync #4 (Import): 3 created, 1 updated, 0 unchanged, 0 rejected.",
+        "Simulation sync #5 completed: 2 would create, 1 would update, 0 unchanged.",
+        "Simulation preview: 10 valid rows, 1 rejected.",
+        "Imported 4 new and 2 updated cases.",
+        "Case reassigned.",
+        "Execution log entry recorded.",
+    ]
+    script = (
+        "const fs=require('fs'), vm=require('vm');"
+        "const ctx={window:{localStorage:{getItem:()=>null,setItem:()=>{}}},"
+        "document:{cookie:'',documentElement:{dataset:{}},addEventListener:()=>{}}};"
+        "vm.runInNewContext(fs.readFileSync('operations/static/operations/i18n.js','utf8'), ctx);"
+        "const arr=" + json.dumps(samples) + ";"
+        "const missing=arr.filter(s => ctx.window.DecisionOpsI18n.translateText(s, 'es') === s);"
+        "console.log(JSON.stringify(missing));"
+    )
+    proc = subprocess.run(["node", "-e", script], cwd=repo_root, capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == []
+
+    # Verify quarantined DPAPI profile is classified clearly as dpapi_unreadable
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "postgres-profiles.dpapi.unreadable-deadbeef").write_bytes(b"corrupt-dpapi")
+    monkeypatch.delenv("DECISIONOPS_PROFILE_QUARANTINED", raising=False)
+    diag = cluster.classify_database_error("connection refused", host="127.0.0.1", port=5433, data_dir=tmp_path)
+    assert diag["reason_code"] == "dpapi_unreadable"
+    assert diag["transient"] is False
+    assert "DPAPI" in diag["summary_es"] and "DPAPI" in diag["summary_en"]
+

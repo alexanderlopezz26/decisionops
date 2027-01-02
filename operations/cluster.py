@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import ipaddress
 import json
+import logging
 import os
 import re
 import secrets
@@ -424,6 +425,18 @@ def local_pg187_status(host: str, port: str | int, data_dir: Path | None = None)
     return {"installed": False, "state": "not_installed"}
 
 
+def has_quarantined_profiles(data_dir: Path | None = None) -> bool:
+    """Return True when the active DPAPI profile file was quarantined as unreadable."""
+    if os.environ.get("DECISIONOPS_PROFILE_QUARANTINED") == "1":
+        return True
+    root = data_dir if data_dir is not None else get_data_dir()
+    cfg_dir = root / "config"
+    active = cfg_dir / "postgres-profiles.dpapi"
+    if active.is_file() or not cfg_dir.is_dir():
+        return False
+    return any(cfg_dir.glob("postgres-profiles.dpapi.unreadable-*"))
+
+
 def classify_database_error(
     exc_or_msg: Exception | str,
     host: str = "",
@@ -438,6 +451,19 @@ def classify_database_error(
         if host and is_loopback_host(host)
         else {"installed": False, "state": "external" if host else "unknown"}
     )
+
+    if has_quarantined_profiles(data_dir):
+        return {
+            "reason_code": "dpapi_unreadable",
+            "transient": False,
+            "local_pg_state": local_pg.get("state", "unknown"),
+            "label_en": "Encrypted credentials unreadable on this account",
+            "label_es": "Credenciales cifradas ilegibles en esta cuenta",
+            "summary_en": "The DPAPI-protected PostgreSQL profile could not be decrypted on this Windows user or machine and was safely quarantined.",
+            "summary_es": "El perfil de PostgreSQL protegido con DPAPI no pudo descifrarse en este usuario o equipo de Windows y fue puesto en cuarentena sin borrar datos.",
+            "hint_en": "Open PostgreSQL 18.7+ Profiles in the DecisionOps tray launcher and re-enter your connection credentials; your database data is untouched.",
+            "hint_es": "Abre Perfiles PostgreSQL 18.7+ en el lanzador de bandeja de DecisionOps y vuelve a ingresar tus credenciales; los datos de tu base no fueron modificados.",
+        }
 
     if any(
         tok in lower
@@ -599,6 +625,12 @@ def ensure_local_pg187_running(
                     )
                     if proc.returncode == 0 and _pg_isready_state(bin_dir, "127.0.0.1", port) == "ready":
                         return True
+                    logging.getLogger("decisionops.cluster").warning(
+                        "pg_ctl start exited with code %s for %s (inspect %s)",
+                        proc.returncode,
+                        pg_data,
+                        log_path,
+                    )
                     break
                 except (OSError, subprocess.SubprocessError):
                     continue
